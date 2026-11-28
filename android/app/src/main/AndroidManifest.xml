@@ -46,6 +46,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -79,6 +80,17 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=".prompt"
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
+
+        <activity android:name=".SettingsActivity" android:exported="false" android:label="Settings" />
+        <activity
+            android:name=".GameActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode" />
+        <activity
+            android:name=".ShopActivity"
+            android:exported="false"
             android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
 
         <activity

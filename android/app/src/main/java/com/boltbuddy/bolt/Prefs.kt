@@ -51,6 +51,9 @@ object Prefs {
     /** "auto" (robot -> tech, animals -> enchanted forest), "tech" or "forest", like the PC's theme setting. */
     var theme: String get() = str("theme", "auto"); set(v) = put("theme", v)
 
+    /** The pet game, saved by Pet. */
+    var pet: String get() = str("pet", "{}"); set(v) = put("pet", v)
+
     // ---- updates from GitHub
     var updateCheck: Boolean get() = sp.getBoolean("update_check", true); set(v) = put("update_check", v)
     var updateChecked: Long get() = sp.getLong("update_checked", 0L); set(v) = put("update_checked", v)

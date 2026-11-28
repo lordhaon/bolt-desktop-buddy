@@ -152,6 +152,14 @@ class BoltService : Service() {
     private var screenOn = true
     private var lastItems = listOf<String>()
 
+    /** Something on the stage: "food", "ball" or "coin" (stage coordinates, y = its bottom). */
+    class Item(val kind: String, var x: Float, var y: Float, var vx: Float, var vy: Float, val food: Pet.Food? = null) { var life = 0 }
+    val items = ArrayList<Item>()
+    private var walkTo: Float? = null
+    private var eating: Pet.Food? = null
+    private var lastPat = 0L
+    private var nextCoin = 900
+
     class Particle(var x: Float, var y: Float, val vx: Float, var vy: Float, val g: Float, var life: Float,
                    val size: Float, val color: Int, val kind: Int) { val max = life }
 
@@ -403,7 +411,7 @@ class BoltService : Service() {
             val ey = if (raw) e.rawY else e.y
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (!raw && !hit(ex, ey)) return false
+                    if (!raw && !hit(ex, ey)) { stageTap(ex, ey); return false }
                     v.parent?.requestDisallowInterceptTouchEvent(true)
                     view = v
                     downX = ex; downY = ey; offX = ex - fx; offY = ey - fy
@@ -415,6 +423,7 @@ class BoltService : Service() {
                         dragging = true
                         main.removeCallbacks(longPress)
                         abortAll()
+                        if (Pet.napping) Pet.edit { napping = false }
                         setState("drag")
                         if (Random.nextFloat() < 0.35f) say(PICKUP.random(), 3)
                     }
@@ -448,6 +457,7 @@ class BoltService : Service() {
             state == "perch" -> say(listOf("Don't forget!", "Tap Done when you've done it!", "This is important!").random(), 3)
             state == "alert" -> { alertTicks = 0; setState("idle", 60); hideBubble() }
             trick != null -> say("Hey, I'm performing here!", 2)
+            stage != null -> pat()
             else -> openChat()
         }
     }
@@ -553,6 +563,19 @@ class BoltService : Service() {
             "hover" -> { fy = flyTarget[1] + sin(t * 0.15f) * 1.5f * s; if (t % 3 == 0) spawn("exhaust", 1) }
             "perch" -> perchTick()
             "trick" -> trickTick(ground)
+            "chase" -> { fy = ground; chaseTick() }
+            "eat" -> {
+                fy = ground
+                if (--stateTicks <= 0) {
+                    eating = null; spawn("heart", 3); setState("patted", 40)
+                    say(listOf("Yum!", "Mmm, delicious!", "More please!", "That hit the spot.").random(), 2)
+                }
+            }
+            "nap" -> {
+                fy = ground
+                if (t % 45 == 0) spawn("z", 1)
+                if (t % 30 == 0 && !Pet.napping) { setState("idle", 60); say("*yaaawn* That was a good nap!", 3) }
+            }
             "alert" -> {
                 fy = ground - abs(sin(t * 0.25f)) * 4 * s
                 if (--alertTicks <= 0) setState("idle", 60)
@@ -566,12 +589,17 @@ class BoltService : Service() {
                     if (fx <= leftEdge()) facing = 1 else if (fx >= rightEdge()) facing = -1
                 }
                 if (state != "talk" && --stateTicks <= 0) pickNext()
+                if (stage != null && state in listOf("idle", "walk", "sit")) {
+                    if (items.any { it.kind != "coin" }) setState("chase")
+                    else if (t % 15 == 0 && Pet.napping) setState("nap")
+                }
                 if (state in listOf("idle", "walk", "sit") && !chatOpen && Prefs.trickMinutes > 0 && t >= nextTrickTick) {
                     nextTrickTick = t + trickInterval()
                     doTrick("random", quiet = true)
                 }
             }
         }
+        itemsTick()
         if (state !in listOf("fly", "hover", "perch", "trick", "drag")) fx = fx.coerceIn(leftEdge(), rightEdge())
         if (blinkTicks > 0) blinkTicks-- else if (Random.nextFloat() < 0.012f) blinkTicks = 5
         if (t % 6 == 0) frame = (frame + 1) % 4
@@ -657,8 +685,127 @@ class BoltService : Service() {
         trick = null; trickQueue.clear(); flyCb = null
     }
 
+    // ------------------------------------------------------------ the pet game
+    fun levelUp(level: Int) {
+        if (!visible()) return
+        spawn("sparks", 14); spawn("heart", 4)
+        say("Level $level! I got ${10 * level} coins!", 5)
+        if (state in listOf("idle", "walk", "sit", "patted")) setState("wave", 70)
+    }
+
+    private fun busyNow() = state in listOf("drag", "fall", "catch", "crash", "fly", "hover", "perch", "trick", "alert")
+
+    /** A pat on the head. */
+    private fun pat() {
+        if (state == "eat") return
+        if (Pet.napping) { Pet.edit { napping = false }; setState("idle", 40); return say(listOf("Mmh? Five more minutes…", "I'm up, I'm up!").random(), 3) }
+        spawn("heart", 2)
+        if (!busyNow()) setState("patted", 45)
+        val now = System.currentTimeMillis()
+        if (now - lastPat < 4000) return                // lots of pats are lovely, but they only count now and then
+        lastPat = now
+        Pet.earn { cheer(3, 0, 1) }
+        if (Random.nextFloat() < 0.35f) say(listOf("Hehe!", "That tickles!", "You're my favourite.", "Aww.").random(), 2)
+    }
+
+    fun feed(f: Pet.Food) {
+        if (Pet.napping) Pet.edit { napping = false }
+        val s0 = Pet.now()
+        if (!s0.canEat(f)) return say(if (s0.coins < f.price) "We don't have enough coins for that." else "I'm stuffed! Maybe later.", 3)
+        if (stage == null || busyNow()) {               // roaming (or mid-flip): he just eats it
+            Pet.earn { eat(f) }
+            return say("${f.emoji} Yum!", 2)
+        }
+        if (items.any { it.kind == "food" }) return say("One bite at a time!", 2)
+        items.add(Item("food", rnd(0.15f, 0.85f) * screenW, -4 * u, 0f, 0f, f))
+    }
+
+    fun throwBall() {
+        if (stage == null) return say("Let's play ball at home, in the app!", 3)
+        if (Pet.napping) Pet.edit { napping = false }
+        if (Pet.now().energy < 12) return say("I'm too tired to play ball. Nap time?", 3)
+        if (items.any { it.kind == "ball" }) return
+        val left = fx + winW / 2 > screenW / 2
+        items.add(Item("ball", if (left) screenW * 0.9f else screenW * 0.1f, screenH * 0.25f, (if (left) -1 else 1) * rnd(4f, 9f) * u, -6 * u))
+        say(listOf("Ball! Ball! BALL!", "I got it, I got it!", "Catch time!").random(), 2)
+    }
+
+    fun toggleNap() {
+        val was = Pet.napping
+        if (!was && Pet.now().energy > 95) return say("I'm wide awake!", 2)
+        if (!was && busyNow()) return say("Hang on, I'm busy!", 2)
+        Pet.edit { napping = !was }
+        if (was) { if (state == "nap") setState("idle", 60); say("Good morning!", 2) }
+        else { if (stage != null) setState("nap"); say("Goodnight… zzz", 2) }
+    }
+
+    /** A tap on the stage that isn't on him: pick up a coin, or call him over. */
+    private fun stageTap(x: Float, y: Float) {
+        val c = items.firstOrNull { it.kind == "coin" && abs(it.x - x) < dp(30f) && abs(it.y - dp(8f) - y) < dp(36f) }
+        if (c != null) {
+            items.remove(c)
+            val n = Random.nextInt(1, 4)
+            Pet.edit { coins += n }
+            return say("+$n 🪙", 1, speak = false)
+        }
+        if (state in listOf("idle", "walk", "sit", "chase", "patted") && !Pet.napping) { walkTo = x; setState("chase") }
+    }
+
+    private fun chaseTick() {
+        val it = items.firstOrNull { i -> i.kind == "food" } ?: items.firstOrNull { i -> i.kind == "ball" }
+        val x = it?.x ?: walkTo ?: return setState("idle", 60)
+        val dx = x - (fx + winW / 2)
+        if (abs(dx) > s) facing = if (dx > 0) 1 else -1
+        val reach = if (it == null) 2 * s else 6 * s
+        val edge = (dx < 0 && fx <= leftEdge() + 1) || (dx > 0 && fx >= rightEdge() - 1)
+        if (abs(dx) > reach && !edge) { fx += (3.2f * u).coerceAtMost(abs(dx)) * facing; return }
+        if (it == null) { walkTo = null; return setState("idle", 60) }
+        if (it.y < groundY() + (Robot.PAD_TOP + 4) * s) return            // still up in the air: wait under it
+        items.remove(it)
+        val f = it.food
+        if (f != null) {
+            if (Pet.now().canEat(f)) Pet.earn { eat(f) }
+            eating = f
+            setState("eat", 70)
+        } else {
+            spawn("heart", 3); spawn("sparks", 6)
+            setState("wave", 60)
+            say(listOf("Got it!", "Caught it!", "Again, again!").random(), 2)
+            Pet.earn { cheer(8, -5, 4) }
+        }
+    }
+
+    private fun itemsTick() {
+        if (stage == null) { items.clear(); return }
+        val it = items.iterator()
+        while (it.hasNext()) {
+            val i = it.next()
+            i.life++
+            i.vy += 0.7f * u
+            i.x += i.vx; i.y += i.vy
+            if (i.y >= floor) { i.y = floor; i.vy = if (i.kind == "ball" && i.vy > 2 * u) -i.vy * 0.62f else 0f; i.vx *= 0.94f }
+            val m = 5 * s
+            if (i.x < m) { i.x = m; i.vx = abs(i.vx) } else if (i.x > screenW - m) { i.x = screenW - m; i.vx = -abs(i.vx) }
+            if (i.kind == "coin" && i.life > 900) it.remove()
+        }
+        if (--nextCoin <= 0) {
+            nextCoin = Random.nextInt(1200, 3000)
+            if (items.count { c -> c.kind == "coin" } < 2) items.add(Item("coin", rnd(0.1f, 0.9f) * screenW, -4 * u, 0f, 0f))
+        }
+    }
+
+    /** Stage coordinates. */
+    fun drawItems(cv: Canvas) {
+        for (i in items) when (i.kind) {
+            "food" -> PetArt.food(cv, i.x, i.y, 8 * s, i.food?.emoji ?: "🍎")
+            "ball" -> PetArt.ball(cv, i.x, i.y, s, t)
+            else -> if (i.life < 780 || (i.life / 6) % 2 == 0) PetArt.coin(cv, i.x, i.y, s * 0.8f, t)
+        }
+    }
+
     // ------------------------------------------------------------ tricks
     fun doTrick(nameIn: String?, quiet: Boolean = false) {
+        if (Pet.napping) { Pet.edit { napping = false }; if (state == "nap") setState("idle", 60) }
         var name = nameIn ?: "random"
         if (name == "showoff") {
             val pick = Parse.TRICKS.keys.filter { it != "bow" && it != "dance" }.shuffled().take(3) + "bow"
@@ -789,6 +936,8 @@ class BoltService : Service() {
                         (if (pet) listOf(0xfffff27a, 0xffffffff, 0xffc9b2ff, 0xffff9be6) else listOf(0xffff8a1f, 0xffffe066, 0xffff5a1f)).random().toInt(), 0) }
                 "smoke" -> Particle(cx + rnd(-3f, 3f) * s, (Robot.PAD_TOP + 3) * s, rnd(-0.3f, 0.3f) * u, rnd(-0.9f, -0.5f) * u, -0.005f * u, rnd(30f, 45f), s * 2,
                     if (pet) 0xffc9b2ff.toInt() else 0xff8a8f98.toInt(), 1)     // a puff of magic dust, not engine smoke
+                "heart" -> Particle(cx + rnd(-6f, 6f) * s, (Robot.PAD_TOP + 2) * s, rnd(-0.4f, 0.4f) * u, rnd(-1.6f, -0.9f) * u, 0f, rnd(26f, 40f), s, 0xffff5c8d.toInt(), 3)
+                "z" -> Particle(cx + 5 * s, (Robot.PAD_TOP + 4) * s, rnd(0.2f, 0.6f) * u, rnd(-0.9f, -0.6f) * u, 0f, rnd(40f, 60f), s, 0xffcfe9ff.toInt(), 4)
                 else -> { val side = if (Random.nextBoolean()) 1 else -1   // music note
                     Particle(cx + side * rnd(5f, 9f) * s, (Robot.PAD_TOP + 6) * s, side * rnd(0.2f, 0.7f) * u, rnd(-1.6f, -1f) * u, 0f, rnd(24f, 36f), s, listOf(0xffffd84a, 0xffff7ad9, 0xff7dffb0, 0xff6ec6ff).random().toInt(), 2) }
             }
@@ -818,6 +967,10 @@ class BoltService : Service() {
                 if (c[1] < c[2]) { p.eyes = if (c[0] != 0) "x" else "dazed"; p.arms = "flop"; if (c[0] == 2) p.legs = Pose.SPLAT }
                 else { p.eyes = "dazed"; p.arms = if (c[0] == 2) "flop" else "down" }
             }
+            "patted" -> { p.eyes = "happy"; p.by = (t / 8) % 2 }
+            "eat" -> { p.arms = "eat"; p.snack = true; p.mouth = (t / 5) % 2 == 0; p.eyes = if ((t / 20) % 2 == 1) "happy" else null }
+            "nap" -> { p.legs = Pose.SIT; p.by = 2; p.blink = true }
+            "chase" -> { p.legs = if (chasing()) frame else 1; p.by = if (p.legs == 0 || p.legs == 2) 1 else 0; p.arms = if (items.any { it.kind == "ball" }) "up" else "down" }
             "walk" -> { p.legs = frame; p.by = if (frame == 0 || frame == 2) 1 else 0 }
             "wave" -> { p.arms = if ((t / 6) % 2 == 1) "wave" else "wave2"; p.eyes = "happy" }
             "sit" -> { p.legs = Pose.SIT; p.by = 2; p.blink = p.blink || (t / 90) % 4 == 3 }
@@ -857,6 +1010,9 @@ class BoltService : Service() {
         if (!p.mouth) p.mouth = (System.currentTimeMillis() < talkUntil || Voice.speaking) && (t / 4) % 2 == 0
         return p
     }
+
+    private var lastFx = 0f
+    private fun chasing(): Boolean { val m = abs(fx - lastFx) > 0.1f; lastFx = fx; return m }
 
     fun juggleInfo(): IntArray? = trick?.takeIf { it.name == "juggle" }?.let { intArrayOf(it.t, it.dur) }
 
@@ -1204,6 +1360,8 @@ class BoltService : Service() {
 
     // ------------------------------------------------------------ drawing (window-local coordinates)
     private val pp = Paint()
+    private val HEART = listOf(Triple(-3, -2, 2), Triple(1, -2, 2), Triple(-3, -1, 6), Triple(-3, 0, 6), Triple(-2, 1, 4), Triple(-1, 2, 2))
+    private val ZED = listOf(Triple(-2, -2, 4), Triple(1, -1, 1), Triple(0, 0, 1), Triple(-1, 1, 1), Triple(-2, 2, 4))
 
     fun drawBot(cv: Canvas) {
         cv.save()
@@ -1217,6 +1375,7 @@ class BoltService : Service() {
         }
         val p = pose()
         Robot.draw(cv, s, p, look)
+        PetArt.hat(cv, s, p, look["animal"] ?: "robot", Pet.hat)
         juggleInfo()?.let { Robot.drawJuggle(cv, s, it[0], it[1], p.by) }
         cv.restore()
         if (carrying) {                       // a little brown parcel held overhead
@@ -1230,7 +1389,13 @@ class BoltService : Service() {
             val a = (pt.life / pt.max).coerceIn(0f, 1f)
             pp.color = pt.color; pp.alpha = (a * 255).toInt()
             val size = if (pt.kind == 1) pt.size * (1 + (1 - a) * 1.5f) else pt.size
-            if (pt.kind == 2) {      // music note
+            if (pt.kind == 3) {      // heart
+                val q = s * 0.8f
+                for ((hx, hy, hw) in HEART) cv.drawRect(pt.x + hx * q, pt.y + hy * q, pt.x + (hx + hw) * q, pt.y + (hy + 1) * q, pp)
+            } else if (pt.kind == 4) {      // z
+                val q = s * 0.8f
+                for ((hx, hy, hw) in ZED) cv.drawRect(pt.x + hx * q, pt.y + hy * q, pt.x + (hx + hw) * q, pt.y + (hy + 1) * q, pp)
+            } else if (pt.kind == 2) {      // music note
                 cv.drawRect(pt.x, pt.y, pt.x + s * 2, pt.y + s * 2, pp)
                 cv.drawRect(pt.x + s, pt.y - s * 4, pt.x + s * 2, pt.y, pp)
                 cv.drawRect(pt.x + s, pt.y - s * 4, pt.x + s * 3, pt.y - s * 3, pp)
@@ -1273,6 +1438,7 @@ class StageView(ctx: Context) : android.widget.FrameLayout(ctx) {
         val r = resources.displayMetrics.density
         Theme.paintStage(cv, w, hh, r)
         val svc = BoltService.instance ?: run { postInvalidateDelayed(80); return }
+        PetArt.decos(cv, w, hh - 10 * r, 1.6f * r, svc.t, Pet.decos)
         if (svc.stage !== this) {
             if (svc.floating) {
                 val p = Paint().apply { color = Theme.muted; textSize = 14 * r; textAlign = Paint.Align.CENTER }
@@ -1283,6 +1449,7 @@ class StageView(ctx: Context) : android.widget.FrameLayout(ctx) {
         svc.drawPortal(cv)
         svc.drawLetter(cv)
         cv.save(); cv.translate(svc.fx, svc.fy); svc.drawBot(cv); cv.restore()
+        svc.drawItems(cv)
     }
 }
 

@@ -310,8 +310,13 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   This copies his name, look (robot or animal), personality, AI server/model, voice (male/female, pitch, speed and the robot effect)
   and (optionally) your reminders. The phone uses Google's voices, so it sounds close to the PC but not identical.
   It never copies API keys, the Home Assistant token or the email password.
+- **Home screen:** his stage is a little pet game, the chat box is underneath, and everything you can set is behind the **⚙ gear**.
+  - **Look after him:** 🍎 food, ⚡ energy and 💛 mood fade slowly (never to zero, and nothing bad happens). **Feed** him, throw the **Ball**, let him **Nap**, or tap him for a pat. Tap the stage to call him over.
+  - **Games:** *Star Catch* (drag to steer, catch stars, dodge zaps) and *Copy Me* (repeat his moves).
+  - **Coins and levels:** earn coins in the games, by tapping coins that drop on the stage, from a daily gift and by levelling up. Spend them in the **Shop** on food, hats and decorations.
+  - It's all saved on the phone only (`Pet.kt`, `PetArt.kt`, `GameActivity.kt`, `ShopActivity.kt`).
 - **On the phone:**
-  - **Tap him** to chat (type, or the 🎙 button). Replies show in his bubble and are spoken.
+  - **Chat** by typing or with the 🎙 button. Replies show in his bubble and are spoken. (When he's roaming, tap him to chat.)
   - **Long-press** for tricks and the menu.
   - **Drag and drop** him: he crashes, or catches himself with the rocket boots.
 - **Robot or animal:** under **3. Look**, pick a **Buddy**: the robot, Scout, Kettle, Gyro, Orbit, Crab, Tele, an axolotl, a bunny or a frog, each in the PC's colors.

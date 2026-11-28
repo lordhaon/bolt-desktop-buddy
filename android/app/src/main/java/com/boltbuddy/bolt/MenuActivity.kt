@@ -27,7 +27,7 @@ class MenuActivity : Activity() {
         fun btn(label: String, act: () -> Unit) = Button(this).apply {
             text = label; isAllCaps = false; minHeight = dp(42); minimumHeight = dp(42)
             setOnClickListener {
-                if (BoltService.instance?.needsStage() == true && label !in listOf("💬 Chat", "🎙 Talk"))
+                if (BoltService.instance?.needsStage() == true && label !in listOf("💬 Chat", "🎙 Talk") && "Settings" !in label)
                     startActivity(Intent(this@MenuActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                 act(); finish()
             }
@@ -48,8 +48,9 @@ class MenuActivity : Activity() {
             "🎙 Talk" to { startActivity(Intent(this, ChatActivity::class.java).putExtra("listen", true)) })
         tricks.chunked(2).forEach { pair(it[0], it.getOrNull(1)) }
         item("👥  Bot friends · send files") { startActivity(Intent(this, FriendsActivity::class.java)) }
+        item("⚙  Settings / customize") { startActivity(Intent(this, SettingsActivity::class.java)) }
         if (svc?.floating == true) {
-            item("⚙  Settings / customize") { startActivity(Intent(this, MainActivity::class.java)) }
+            item("🏠  Open the app") { startActivity(Intent(this, MainActivity::class.java)) }
             item("🏠  Send ${Prefs.name} back into the app") { Prefs.floating = false; BoltService.restart(this) }
         }
         val sc = ScrollView(this).apply { addView(col) }
