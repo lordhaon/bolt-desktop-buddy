@@ -167,8 +167,19 @@ class BotLink(QObject):
             cfg["link_id"] = uuid.uuid4().hex
             save_cfg(cfg)
         self.id = cfg["link_id"]
-        raw = get_secret("link_key")
-        if raw:
+        self.key_error = ""
+        raw = ""
+        for wait in (0, 0.5, 1.5):
+            time.sleep(wait)
+            try:
+                raw = get_secret("link_key")
+                self.key_error = ""
+                break
+            except Exception as e:
+                self.key_error = str(e) or type(e).__name__
+        if self.key_error:                 # can't read it: never replace it, every friend's pairing depends on it
+            self.priv = X25519PrivateKey.generate()
+        elif raw:
             self.priv = X25519PrivateKey.from_private_bytes(unb64(raw))
         else:
             self.priv = X25519PrivateKey.generate()
@@ -240,6 +251,23 @@ class BotLink(QObject):
         self.online.pop(fid, None)
         self.save_friends()
 
+    def _kept(self, fid, pub):
+        """Pairing again with the very same device (same key): what you set for it stays. Otherwise start clean."""
+        old = self.friends.get(fid) or {}
+        keep = {k: old[k] for k in ("nick", "auto_accept", "share", "skills", "files") if k in old} if old.get("pub") == pub else {}
+        self._keys.pop(fid, None)
+        return {"auto_accept": False, **keep}
+
+    def _still_friends(self, fid):
+        """Does the pairing really work, or does the other side have an old key for us (or none)?"""
+        try:
+            self._call(fid, "/ping", {}, timeout=8)
+        except LinkError as e:
+            return str(e) == "unknown"         # they could read it, they just don't know that request
+        except Exception:
+            return False
+        return True
+
     def is_online(self, fid):
         return time.time() - self.online.get(fid, 0) < 20
 
@@ -290,6 +318,8 @@ class BotLink(QObject):
                 self.end_headers()
                 self.wfile.write(body)
 
+        if self.key_error:
+            raise LinkError(f"couldn't read my pairing key ({self.key_error})")
         try:
             self.server = ThreadingHTTPServer(("0.0.0.0", self.port), Handler)
         except OSError as e:
@@ -449,10 +479,10 @@ class BotLink(QObject):
                                     "code": pair_code(req["pub"], self.pub)})
             if not self._wait(token, 90):
                 return h._reply(403, {"error": "declined"})
-            self.friends[req["id"]] = {"name": str(req.get("name", "Bot"))[:40], "host": str(req.get("host", ""))[:60],
+            self.friends[req["id"]] = {**self._kept(req["id"], req["pub"]), "name": str(req.get("name", "Bot"))[:40], "host": str(req.get("host", ""))[:60],
                                        "pub": req["pub"], "look": req.get("look") or {},
                                        "theme": req.get("theme") if req.get("theme") in THEMES else None, "ip": h.client_address[0],
-                                       "port": int(req.get("port") or TCP_PORT), "auto_accept": False,
+                                       "port": int(req.get("port") or TCP_PORT),
                                        "addrs": clean_addrs(req.get("addrs")), "added": time.time()}
             self.online[req["id"]] = time.time()
             self.save_friends()
@@ -674,7 +704,7 @@ class BotLink(QObject):
             hi = json.loads(self._post(ip, int(port), "/hi", b"{}", timeout=8))
             if not hi.get("pub") or hi.get("id") == self.id:
                 raise LinkError("that isn't another bot")
-            if hi["id"] in self.friends:
+            if hi["id"] in self.friends and self.friends[hi["id"]].get("pub") == hi["pub"] and self._still_friends(hi["id"]):
                 return True, f"You're already friends with {hi.get('name')}.", self.friends[hi["id"]]
             if on_code:
                 on_code(pair_code(self.pub, hi["pub"]), str(hi.get("name", "Bot")))
@@ -682,10 +712,10 @@ class BotLink(QObject):
             them = json.loads(raw)
             if them.get("pub") != hi["pub"] or them.get("id") != hi["id"]:
                 raise LinkError("the other bot's key changed mid-pairing. Not safe, stopping")
-            self.friends[them["id"]] = {"name": str(them.get("name", "Bot"))[:40], "host": str(them.get("host", ""))[:60],
+            self.friends[them["id"]] = {**self._kept(them["id"], them["pub"]), "name": str(them.get("name", "Bot"))[:40], "host": str(them.get("host", ""))[:60],
                                         "pub": them["pub"], "look": them.get("look") or {},
                                         "theme": them.get("theme") if them.get("theme") in THEMES else None, "ip": ip,
-                                        "port": int(them.get("port") or port), "auto_accept": False,
+                                        "port": int(them.get("port") or port),
                                         "addrs": clean_addrs((them.get("addrs") or []) + [ip]), "added": time.time()}
             self.online[them["id"]] = time.time()
             self.save_friends()

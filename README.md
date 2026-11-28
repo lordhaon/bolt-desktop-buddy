@@ -299,6 +299,7 @@ Bolts on other computers can be friends and hand each other files.
 - **Safety:** only friends can send you files. Everything is end-to-end encrypted (X25519 + AES-GCM), and replayed or tampered messages get dropped. The limit is 4 GB per delivery (`link_max_gb`).
 - **Over a VPN:** once you're friends, it doesn't matter where you are. Bots tell each other all their addresses (home network, Wi-Fi, Tailscale/VPN). When sending, your bot tries them all and uses the first one that answers, so a friend you paired at home still works when you're away on Tailscale. Their dot shows online over the VPN too.
 - **Firewall:** the first time, Windows asks whether to let Python talk on the network. Allow it on **private** networks. Ports: UDP 5006 to find nearby bots, TCP 5007 for transfers.
+- **If a friend stops answering:** pair again (no need to remove them first). With the same device, nicknames and what you ticked for it stay.
 - Turn the whole thing off with `"link_enabled": false`.
 
 ## Bolt on your phone (Android)

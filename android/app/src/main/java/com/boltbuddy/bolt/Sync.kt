@@ -215,6 +215,7 @@ object Sync {
 
     fun problem(m: String) = when (m) {
         "sharing is off" -> "⚠ Turn on sharing for this phone on the PC too (Bot friends)."
+        "", "not friends", "pairing" -> "⚠ The pairing doesn't match any more. Tap Pair again."
         "unknown" -> "⚠ The PC's Bolt needs an update first."
         "stale or replayed request" -> "⚠ The phone's and the PC's clocks are too far apart."
         else -> "Can't reach the PC right now. I'll keep trying."

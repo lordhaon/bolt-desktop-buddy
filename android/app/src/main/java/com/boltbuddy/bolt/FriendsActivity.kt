@@ -144,6 +144,7 @@ class FriendsActivity : Activity() {
             row2.addView(button("✏ Nickname") { nickname(f) })
             row2.addView(button("✕ Unfriend") { confirmRemove(f) })
             c.addView(row2)
+            c.addView(button("🤝 Pair again (if it stops working)") { pair(BotLink.nearby[f.id]?.ip ?: f.ip, f.port) })
             c.addView(CheckBox(this).apply {
                 text = "Auto-accept files from ${f.display} (risky types like .apk still ask)"; setTextColor(Theme.col("#cfd6e4"))
                 isChecked = f.autoAccept; setOnCheckedChangeListener { _, ch -> BotLink.setAutoAccept(f.id, ch) }

@@ -257,8 +257,9 @@ object BotLink {
     }
 
     private fun addFriend(o: JSONObject, ip: String, port: Int): Friend {
+        val old = friend(o.getString("id"))?.takeIf { it.pub == o.getString("pub") }     // same device: keep what you set for it
         val f = Friend(o.getString("id"), o.optString("name", "Bot").take(40), o.optString("host").take(60), o.getString("pub"),
-            cleanLook(o.opt("look")) ?: JSONObject(), ip, port, false, System.currentTimeMillis() / 1000.0,
+            cleanLook(o.opt("look")) ?: JSONObject(), ip, port, old?.autoAccept ?: false, System.currentTimeMillis() / 1000.0, nick = old?.nick ?: "",
             theme = o.optString("theme").takeIf { it in THEMES } ?: "")
         mergeAddrs(f, cleanAddrs(o.optJSONArray("addrs")), ip)
         synchronized(friendMap) { friendMap[f.id] = f }
@@ -657,7 +658,7 @@ object BotLink {
         return try {
             val hi = JSONObject(String(post(ip, port, "/hi", "{}".toByteArray(), timeoutSec = 8)))
             if (hi.optString("pub").isEmpty() || hi.optString("id") == id) throw LinkError("that isn't another bot")
-            friend(hi.getString("id"))?.let { return Triple(true, "You're already friends with ${it.display}.", it) }
+            friend(hi.getString("id"))?.let { if (it.pub == hi.getString("pub") && stillFriends(it.id)) return Triple(true, "You're already friends with ${it.display}.", it) }
             onCode(LinkCrypto.pairCode(pub, hi.getString("pub")), hi.optString("name", "Bot"))
             val them = JSONObject(String(post(ip, port, "/pair", me().toString().toByteArray(), timeoutSec = 100)))
             if (them.optString("pub") != hi.getString("pub") || them.optString("id") != hi.getString("id"))
@@ -672,6 +673,9 @@ object BotLink {
             Triple(false, msg, null)
         }
     }
+
+    /** Does the pairing really work, or does the other side have an old key for us (or none)? */
+    private fun stillFriends(fid: String) = try { call(fid, "/ping", JSONObject(), 8); true } catch (e: LinkError) { e.message == "unknown" } catch (_: Exception) { false }
 
     fun sayHello(fid: String, text: String = "Hi!") = call(fid, "/hello", JSONObject().put("text", text), 10)
 

@@ -46,7 +46,7 @@ from scare import ScareMixin
 from homeassist import INTENT as HA_INTENT, HomeAssistant
 from mailcheck import INTENT as MAIL_INTENT, MailChecker
 from connections import ConnectionsWindow
-from secrets_store import get_secret
+from secrets_store import get_secret, read_secret
 from skills import SkillManager
 from skills_window import SkillsWindow
 from share_setup import ShareSetupDialog
@@ -1243,7 +1243,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
         self.bridge.ha_reply.connect(self.on_ha_reply)
         self.refresh_apps()
         self.server = start_alert_server(int(self.cfg["alert_port"]), self.bridge)
-        self.link = botlink.BotLink(self.cfg, save_config, get_secret, set_secret)
+        self.link = botlink.BotLink(self.cfg, save_config, read_secret, set_secret)
         self.init_delivery(self.link, draw_robot, full_look, PAD_BOT)
         self.init_sharing(self.link, REMINDERS_PATH.with_name(SYNC_NAME), full_look)
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
@@ -1254,6 +1254,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
                 self.link.start()
             except Exception as e:
                 print("bot link off:", e)
+                QTimer.singleShot(15_000, lambda e=e: self.say(f"My bot friends link isn't working: {e}", 12))
 
         self.menu = self.build_menu()
         self.tray = QSystemTrayIcon(robot_icon(self.look))
@@ -3497,6 +3498,15 @@ def main():
                 out.append(f"ok   {mod}")
             except Exception as e:
                 out.append(f"FAIL {mod}: {e}")
+        try:
+            import secrets_store as ss
+            ss.PREFIX = "BoltSelfTest:"
+            ss.set_secret("probe", "ok")
+            back = ss.read_secret("probe")
+            ss.set_secret("probe", "")
+            out.append("ok   secrets" if (back, ss.read_secret("probe")) == ("ok", "") else "FAIL secrets: didn't read back")
+        except Exception as e:
+            out.append(f"FAIL secrets: {e}")
         try:
             import skills
             mgr = skills.SkillManager(None, lambda *a: None)
