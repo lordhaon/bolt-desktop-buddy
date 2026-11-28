@@ -29,6 +29,8 @@ class ChatActivity : Activity() {
     companion object {
         val log = SpannableStringBuilder()
         private const val REQ_SPEECH = 7
+        /** He just asked "when?": what the reminder is about, and when he asked. */
+        private var pending: Pair<String, Long>? = null
     }
 
     private lateinit var logView: TextView
@@ -143,7 +145,7 @@ class ChatActivity : Activity() {
         when {
             low == "/help" -> return note("Try: remind me in 20 minutes to check the oven · remind me every day at 9am to take my meds · " +
                 "what are my reminders · do a backflip · show off · tell Sam I'm on my way · message mom: dinner? · " +
-                "let Lotl know dinner's ready · ask Sam what's up · say hi to Sam · /clear")
+                "let Lotl know dinner's ready · ask Sam what's up · say hi to Sam · check for updates · /clear")
             low == "/clear" -> { Ai.history.clear(); log.clear(); return note("Memory wiped. Who are you again?") }
             Regex("\\b(?:what are|list|show)\\b.*\\breminders?\\b|^/reminders$").containsMatchIn(low) -> return listReminders()
             Regex("^/?(?:forget|delete|cancel)\\s+(?:reminder\\s+)?(\\d+)$").find(low) != null -> {
@@ -153,6 +155,14 @@ class ChatActivity : Activity() {
                 return boltSays("I don't have a reminder number $n.")
             }
         }
+        val asked = pending
+        pending = null
+        if (asked != null && System.currentTimeMillis() - asked.second < 180_000) {
+            if (Regex("(?:never ?mind|cancel|stop|nothing|forget it|no)\\W*").matches(low)) return boltSays("Okay, no reminder.")
+            Parse.timeAnswer(text)?.let { return setReminder(Parse.Rem.Ok(it, asked.first, null)) }
+        }
+        if (Regex("^/update$|\\b(?:check|look) for (?:an? )?updates?\\b|^(?:update yourself|are you up to date)\\W*$").containsMatchIn(low))
+            return startActivity(Intent(this, UpdateActivity::class.java))
         // DMs by asking: "tell Sam I'm on my way", "say hi to Lotl" (before reminders and the AI)
         when (val d = Parse.dm(text, BotLink.friends(), Prefs.name)) {
             is Parse.Dm.Ok -> return sendDm(d.fid, d.text)
@@ -164,14 +174,11 @@ class ChatActivity : Activity() {
             null -> {}
         }
         when (val r = Parse.reminder(text)) {
-            is Parse.Rem.Ok -> {
-                Prefs.addReminder(Reminder(r.due, r.what, r.repeat))
-                val clock = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(r.due))
-                val day = dayWord(r.due)
-                return boltSays(if (r.repeat != null) "Got it! I'll remind you ${Prefs.describeRepeat(r.repeat)} at $clock: ${r.what}. First one is $day."
-                else "Got it! I'll remind you ${if (day == "today") "" else "$day "}at $clock: ${r.what}")
+            is Parse.Rem.Ok -> return setReminder(r)
+            Parse.Rem.NoTime -> {
+                pending = Parse.reminderSubject(text) to System.currentTimeMillis()
+                return boltSays("Sure, when? You can just say a time, like \"3:30 pm\" or \"in 20 minutes\".")
             }
-            Parse.Rem.NoTime -> return boltSays("I'd love to remind you, but when? Try \"remind me in 20 minutes to…\" or \"remind me at 5pm to…\"")
             null -> {}
         }
         Parse.trick(text)?.let { name ->
@@ -198,6 +205,14 @@ class ChatActivity : Activity() {
             busy = false
             log.replace(streamStart, log.length, "(no answer)\n"); note(err)
         })
+    }
+
+    private fun setReminder(r: Parse.Rem.Ok) {
+        Prefs.addReminder(Reminder(r.due, r.what, r.repeat))
+        val clock = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(r.due))
+        val day = dayWord(r.due)
+        boltSays(if (r.repeat != null) "Got it! I'll remind you ${Prefs.describeRepeat(r.repeat)} at $clock: ${r.what}. First one is $day."
+        else "Got it! I'll remind you ${if (day == "today") "" else "$day "}at $clock: ${r.what}")
     }
 
     private fun sendDm(fid: String, msg: String) {

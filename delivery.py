@@ -21,6 +21,9 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QMenu
 
 from botlink import RISKY
 import themes
+from kinds import is_robot
+from robots import TYPES as ROBOT_TYPES, eye_cell
+from scout import EYE_CELL
 from filescan import BEAM_LASER, BEAM_MAGIC, HERE, SPARKLE, FileTag, kind_of, register_menu, star, unregister_menu
 from visitor import (DeliveryCard, Letter, LinkRelay, SkyPortal, Visitor, draw_parcel, find_network_icon, human, portal_y,
                      tray_spot)
@@ -295,7 +298,7 @@ class DeliveryMixin:
             self.ding()
             self.say(f"💬 {name}: {text}", min(20, 6 + len(text) / 15))
         look = (self.link.friends.get(fid) or {}).get("look") or {}
-        style = "tech" if look.get("animal", "robot") == "robot" else "forest"     # comes from *their* world
+        style = "tech" if is_robot(look) else "forest"     # comes from *their* world
         if not self.fly_letter("down", style, show):
             show()
 
@@ -547,10 +550,12 @@ class DeliveryMixin:
 
     def _eye_global(self):
         s = self.scale
-        ex = (PAD_X + 11.5) * s
+        kind = self.look.get("animal")
+        cx, cy = EYE_CELL if kind == "scout" else eye_cell(self.look) if kind in ROBOT_TYPES else (11.5, 6.5)
+        ex = (PAD_X + cx) * s
         if self.facing < 0:
             ex = self.width() - ex
-        return QPointF(self.x() + ex, self.y() + (PAD_TOP + 6.5) * s)
+        return QPointF(self.x() + ex, self.y() + (PAD_TOP + cy) * s)
 
     def _scan_report(self, files):
         total = sum(os.path.getsize(f) for f in files if os.path.exists(f))

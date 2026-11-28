@@ -85,12 +85,12 @@ object Parse {
             w = w.trim().replace(Regex("^\\W*(?:to|that|about|of|for|at)\\b\\s*|^[\\s:,\\-]+", RegexOption.IGNORE_CASE), "")
         }
         w = w.replace(Regex("\\s+(?:to|that|about|at)\\s*$", RegexOption.IGNORE_CASE), "").trim(' ', ':', ',', '-')
-        return if (w.isEmpty()) "This is your reminder!" else w.replaceFirstChar { it.uppercase() }
+        return if (w.isEmpty()) NO_TEXT else w.replaceFirstChar { it.uppercase() }
     }
 
     /** null = not a reminder request. */
     fun reminder(text: String, now: Long = System.currentTimeMillis()): Rem? {
-        val raw = text.trim().trimEnd('.', '!', '?').replace(Regex("\\breminder\\s+me\\b", RegexOption.IGNORE_CASE), "remind me")
+        val raw = normalizeTimes(text.trim().trimEnd('.', '!', '?').replace(Regex("\\breminder\\s+me\\b", RegexOption.IGNORE_CASE), "remind me"))
         val lead = LEAD.find(raw)
         val rest = if (lead == null) {
             val m = Regex("^(?:in|after)\\s+($DURATION)[,\\s]+remind\\s+me\\b", RegexOption.IGNORE_CASE).find(raw) ?: return null
@@ -124,9 +124,86 @@ object Parse {
             val tom = m.groupValues[1].isNotEmpty() || m.groupValues[3].isNotEmpty() ||
                 Regex("\\btomorrow\\b", RegexOption.IGNORE_CASE).containsMatchIn(rest)
             val due = clock(m.groupValues[2], tom, now) ?: continue
-            return Rem.Ok(due, cleanWhat(rest.substring(0, m.range.first) + " " + rest.substring(m.range.last + 1)), null)
+            val what = rest.substring(0, m.range.first) + " " + rest.substring(m.range.last + 1)
+            // part of the time was left over: ask rather than guess wrong
+            if (Regex("^\\s*[.:]\\d|^\\s*[ap]\\.?m\\b", RegexOption.IGNORE_CASE).containsMatchIn(what)) return Rem.NoTime
+            return Rem.Ok(due, cleanWhat(what), null)
         }
         return Rem.NoTime
+    }
+
+    // ------------------------------------------------------------ spoken times (port of reminders.py normalize_times)
+    const val NO_TEXT = "This is your reminder!"
+    private val HOURS = listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+        .withIndex().associate { (i, w) -> w to i + 1 }
+    private val MINUTES = linkedMapOf("fifteen" to 15, "thirty" to 30, "forty five" to 45, "forty-five" to 45, "ten" to 10,
+        "twenty" to 20, "forty" to 40, "fifty" to 50, "oh five" to 5, "o five" to 5, "five" to 5)
+    private val HOUR_WORDS = HOURS.keys.joinToString("|")
+    private val MIN_WORDS = MINUTES.keys.sortedByDescending { it.length }.joinToString("|")
+    private val HOUR = "(?:1[0-2]|0?[1-9]|$HOUR_WORDS)"
+    private const val NOT_UNIT = "(?!\\s*(?:$UNIT|percent|dollars?|bucks)\\b)(?!\\s*%)"
+    private fun hour(w: String) = HOURS[w.lowercase()] ?: w.toInt()
+    private fun mm(w: String) = "%02d".format(java.util.Locale.US, MINUTES[w.lowercase()] ?: 0)
+    private fun rx(p: String) = Regex(p, RegexOption.IGNORE_CASE)
+
+    private val N_AMPM = rx("\\b(\\d{1,4}(?:[:.\\- ]\\d{2})?|$HOUR_WORDS|$MIN_WORDS)\\s*([ap])\\.?\\s?m\\b\\.?")
+    private val N_HALF = rx("\\bhalf past ($HOUR)\\b")
+    private val N_QPAST = rx("\\b(?:a )?quarter (?:past|after) ($HOUR)\\b")
+    private val N_QTO = rx("\\b(?:a )?quarter (?:to|til|till|of) ($HOUR)\\b")
+    private val N_WORDS_AMPM = rx("\\b($HOUR_WORDS)[ -]($MIN_WORDS)(?=\\s*[ap]m\\b)")
+    private val N_AT_WORDS = rx("\\bat ($HOUR_WORDS)[ -]($MIN_WORDS)\\b$NOT_UNIT")
+    private val N_WORD_AMPM = rx("\\b($HOUR_WORDS)(?=\\s*[ap]m\\b)")
+    private val N_AT_WORD = rx("\\bat ($HOUR_WORDS)\\b$NOT_UNIT")
+    private val N_OCLOCK = rx("\\b($HOUR)\\s*o'?\\s?clock\\b(\\s*[ap]m\\b)?")
+    private val N_DIGITS_AMPM = rx("(?<![\\d:.])(1[0-2]|0?[1-9])[.\\- ]?([0-5]\\d)(?=\\s*[ap]m\\b)")
+    private val N_ALARM_FOR = rx("\\b(alarm|reminder)\\s+for\\s+(?=\\d)(?!\\d+(?:\\.\\d+)?\\s*$UNIT\\b)")
+    private val N_HAS_CLOCK = rx("(?<![\\w:])$CLOCK(?!\\w)")
+    private val N_AT_DIGITS = rx("\\b(at\\s+)(1\\d|2[0-3]|0?\\d)[.\\- ]?([0-5]\\d)(?![\\d.])$NOT_UNIT")
+    private val N_PART = rx("\\b(?:in the|this)\\s+(morning|afternoon|evening)\\b|\\b(tonight)\\b|\\bat (night)\\b")
+    private val N_PART_TIME = Regex("(?<![\\d:])((?:1[0-2]|0?[1-9]):[0-5]\\d|(?<=at )(?:1[0-2]|0?[1-9]))(?![\\d:])$NOT_UNIT")
+    private val N_PART_CUT = rx("\\s*(?:\\b(?:in the|this)\\s+(?:morning|afternoon|evening)|\\btonight|\\bat night)\\b")
+    private val N_HAS_AMPM = rx("\\d\\s*[ap]m\\b")
+
+    /** Speech-to-text writes 3:30 pm as "3.30 pm", "330", "3 30 p.m.", "half past three"... Turn them into 3:30 pm. */
+    fun normalizeTimes(text: String): String {
+        var t = text.replace(N_AMPM) { it.groupValues[1] + " " + it.groupValues[2] + "m" }
+        t = t.replace(N_HALF) { "${hour(it.groupValues[1])}:30" }
+        t = t.replace(N_QPAST) { "${hour(it.groupValues[1])}:15" }
+        t = t.replace(N_QTO) { "${(hour(it.groupValues[1]) + 10) % 12 + 1}:45" }
+        t = t.replace(N_WORDS_AMPM) { "${hour(it.groupValues[1])}:${mm(it.groupValues[2])}" }
+        t = t.replace(N_AT_WORDS) { "at ${hour(it.groupValues[1])}:${mm(it.groupValues[2])}" }
+        t = t.replace(N_WORD_AMPM) { "${hour(it.groupValues[1])}" }
+        t = t.replace(N_AT_WORD) { "at ${hour(it.groupValues[1])}" }
+        t = t.replace(N_OCLOCK) { "${hour(it.groupValues[1])}:00${it.groupValues[2]}" }
+        t = t.replace(N_DIGITS_AMPM) { "${it.groupValues[1]}:${it.groupValues[2]}" }
+        t = t.replace(N_ALARM_FOR) { "${it.groupValues[1]} at " }
+        if (!N_HAS_CLOCK.containsMatchIn(t)) N_AT_DIGITS.find(t)?.let { m ->
+            t = t.replaceRange(m.range, "${m.groupValues[1]}${m.groupValues[2]}:${m.groupValues[3]}")
+        }
+        val part = N_PART.find(t)
+        if (part != null && !N_HAS_AMPM.containsMatchIn(t)) N_PART_TIME.find(t)?.let { m ->
+            val ap = if (part.groupValues[1].lowercase() == "morning") "am" else "pm"
+            t = t.replaceRange(m.range, m.groupValues[1] + " " + ap)
+            N_PART_CUT.find(t)?.let { c -> t = t.removeRange(c.range) }
+        }
+        return t
+    }
+
+    /** The answer to "when?": "3:30 pm", "at 330", "in ten minutes", "tomorrow at 9". Null if it's anything else. */
+    fun timeAnswer(text: String, now: Long = System.currentTimeMillis()): Long? {
+        var t = text.trim().trimEnd('.', '!', '?')
+        t = t.replace(rx("^(?:um+|uh+|oh|yeah|yes|okay|ok|make it|how about|let'?s say|set it)\\b[ ,]*"), "")
+        t = t.replace(rx("^(?:for|at)\\s+(?=\\d)(?!\\d+(?:\\.\\d+)?\\s*$UNIT\\b)"), "")
+        rx("(?:in|for|after)?\\s*($DURATION)(?: from now)?").matchEntire(t)?.let { m -> return duration(m.groupValues[1])?.let { now + it } }
+        if (!rx("^(?:at|tomorrow|noon|midnight)\\b").containsMatchIn(t)) t = "at $t"
+        val r = reminder("remind me $t", now) as? Rem.Ok ?: return null
+        return if (r.what == NO_TEXT && r.repeat == null) r.due else null
+    }
+
+    /** What a reminder with no time in it is about ("remind me to call mom" -> "Call mom"). */
+    fun reminderSubject(text: String): String {
+        val raw = text.trim().trimEnd('.', '!', '?')
+        return LEAD.find(raw)?.let { cleanWhat(raw.substring(it.range.last + 1)) } ?: NO_TEXT
     }
 
     // ------------------------------------------------------------ tricks

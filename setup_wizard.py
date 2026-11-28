@@ -176,7 +176,7 @@ class SetupWizard(QDialog):
         t = QLabel("Your buddy lives on your taskbar: chats with you, reminds you of things, passes on notifications, "
                    "does tricks, and can swap files and messages with friends' buddies.\n\n"
                    "This takes about a minute:\n"
-                   "   1.  Make your buddy (animal, colours, name, voice)\n"
+                   "   1.  Make your buddy (robot or animal, colours, name, voice)\n"
                    "   2.  Pick a brain for chatting (or skip it)\n"
                    "   3.  Choose a few extras")
         t.setWordWrap(True)
@@ -195,7 +195,7 @@ class SetupWizard(QDialog):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        self._title(lay, "Make your buddy", "Pick an animal, colours, a name and a voice. You can change all of this "
+        self._title(lay, "Make your buddy", "Pick a robot or an animal, colours, a name and a voice. You can change all of this "
                                             "later: right-click your buddy → Customize…")
         lay.addWidget(c, 1)
         self.stack.addWidget(w)

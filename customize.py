@@ -8,6 +8,7 @@ import random
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
 import themes
+from kinds import is_robot
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QGridLayout, QHBoxLayout,
                                QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSlider,
                                QVBoxLayout, QWidget)
@@ -28,7 +29,7 @@ QSlider::groove:horizontal { height:6px; background:#2b3a4a; border-radius:3px; 
 QSlider::handle:horizontal { width:14px; margin:-5px 0; background:#6ec6ff; border-radius:7px; }
 """
 
-PART_TITLES = {"animal": "Animal", "head": "Head", "body": "Body", "legs": "Legs", "antenna": "Antenna", "color": "Color"}
+PART_TITLES = {"animal": "Buddy", "head": "Head", "body": "Body", "legs": "Legs", "antenna": "Antenna", "color": "Color"}
 
 
 class Preview(QWidget):
@@ -125,6 +126,11 @@ class CustomizeWindow(QWidget):
             grid_l.addWidget(lab, row, 0)
             group = QButtonGroup(self)
             group.setExclusive(True)
+            sub = None
+            if part == "animal":                        # lots of buddies: wrap them, five to a row
+                sub = QGridLayout()
+                sub.setSpacing(6)
+                grid_l.addLayout(sub, row, 1, 1, 4)
             for col, (key, label) in enumerate(options.items()):
                 b = QPushButton(label)
                 b.setCheckable(True)
@@ -139,7 +145,10 @@ class CustomizeWindow(QWidget):
                 if part == "color" and "animal" in palettes.get(key, {}):   # one animal's colours at a time
                     col = sum(1 for k in list(options)[:list(options).index(key)]
                               if palettes.get(k, {}).get("animal") == palettes[key]["animal"])
-                grid_l.addWidget(b, row, col + 1)
+                if sub is not None:
+                    sub.addWidget(b, col // 5, col % 5)
+                else:
+                    grid_l.addWidget(b, row, col + 1)
             group.buttonClicked.connect(self._refresh_preview)
             self.groups[part] = group
         form.addLayout(grid_l)
@@ -181,7 +190,7 @@ class CustomizeWindow(QWidget):
             row = [QLabel(label), QLabel(lo), sl, QLabel(hi)]
             for c, w in enumerate(row):
                 sliders.addWidget(w, r, c)
-        self.effect_row = row                    # only the robot has a voice effect; animals use the plain voice
+        self.effect_row = row                    # only robots have a voice effect; animals use the plain voice
         form.addLayout(sliders)
         test = QPushButton("🔊  Test voice")
         test.clicked.connect(lambda: self.test_voice.emit(self.values()))
@@ -257,7 +266,7 @@ class CustomizeWindow(QWidget):
         return b.property("key") if b else "auto"
 
     def resolved_theme(self):
-        return themes.resolve(self.theme_choice(), self.look().get("animal", "robot") != "robot")
+        return themes.resolve(self.theme_choice(), not is_robot(self.look()))
 
     def randomize(self):
         if "animal" in self.groups:
@@ -277,7 +286,7 @@ class CustomizeWindow(QWidget):
         b = self.groups["animal"].checkedButton()
         animal = b.property("key") if b else next(iter(self.part_filter))
         for w in self.effect_row:
-            w.setVisible(animal == "robot")
+            w.setVisible(is_robot({"animal": animal}))
         allowed = self.part_filter.get(animal, {})
         for part, keys in allowed.items():
             group = self.groups.get(part)

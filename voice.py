@@ -8,6 +8,7 @@ Engines:
 The audio is rendered to a WAV, optionally given a robot effect, and played with winsound,
 so it can be interrupted and Bolt's mouth can move for exactly as long as he talks.
 """
+from kinds import is_robot
 import os
 import queue
 import re
@@ -124,8 +125,7 @@ class Voice:
                     self._piper(text, path)
                 else:
                     self._sapi(text, path)
-                animal = (self.cfg.get("look") or {}).get("animal", "robot")
-                if animal == "robot":                    # animals talk in the plain voice, no robot effect
+                if is_robot(self.cfg.get("look")):                    # animals talk in the plain voice, no robot effect
                     robotize(path, float(self.cfg.get("voice_robot", 0.5)))
                 if gen != self.gen:
                     continue

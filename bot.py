@@ -37,7 +37,7 @@ import apps as applib
 import voice as voicelib
 from media import MediaWatcher
 from customize import CustomizeWindow
-from reminders import parse_reminder, parse_when, next_due, describe_repeat
+from reminders import parse_reminder, parse_time_answer, parse_when, reminder_subject, next_due, describe_repeat
 from reminder_box import ReminderBox
 from notifications import IgnoreAppsDialog, NotificationWatcher, friendly_app_name
 import listen as listenlib
@@ -54,6 +54,9 @@ from secrets_store import set_secret
 import botlink
 from delivery import SEND_TO, DeliveryMixin
 import animals as animallib
+import scout as scoutlib
+import robots as robotlib
+from kinds import is_robot
 import themes
 
 from paths import APP_DIR, DATA_DIR, launch_command
@@ -537,8 +540,11 @@ PALETTES = {
              "boot": "#8b5cf6", "boot_hi": "#c4a8ff", "tip": "#ff7ad9"},
 }
 ALL_COLORS = {**{k: dict(v, animal="robot") for k, v in PALETTES.items()},
+              **{k: dict(v) for k, v in scoutlib.COLORS.items()},
+              **{k: dict(v) for k, v in robotlib.COLORS.items()},
               **{k: dict(v) for k, v in animallib.COLORS.items()}}
-ANIMAL_NAMES = {"robot": "Robot", **{k: v["label"] for k, v in animallib.ANIMALS.items()}}
+ANIMAL_NAMES = {"robot": "Robot", "scout": scoutlib.LABEL,
+                **{k: v["label"] for k, v in robotlib.TYPES.items()}, **{k: v["label"] for k, v in animallib.ANIMALS.items()}}
 PARTS = {
     "animal": ANIMAL_NAMES,
     "color": {k: v["label"] for k, v in ALL_COLORS.items()},
@@ -573,7 +579,7 @@ def full_look(look):
 
 
 def is_pet(look):
-    return full_look(look)["animal"] != "robot"
+    return not is_robot(full_look(look))
 
 
 def draw_robot(p, s, pose, look=None):
@@ -581,6 +587,10 @@ def draw_robot(p, s, pose, look=None):
     look = full_look(look)
     if look["animal"] == "robot":
         draw_classic_robot(p, s, pose, look)
+    elif look["animal"] == "scout":
+        scoutlib.draw_scout(p, s, pose, look)
+    elif look["animal"] in robotlib.TYPES:
+        robotlib.draw_type(p, s, pose, look)
     else:
         animallib.draw_animal(p, s, pose, look)
 
@@ -1164,6 +1174,7 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
         self.media = None
         self.init_tricks()
         self.init_scare()
+        self.pending_reminder = None      # (what, asked at): waiting for you to say when
         self.listen_phase = None   # "listen" while recording, "think" while transcribing
         self.mic_level = 0.0
         self.listener = listenlib.Listener(self.cfg.get("name", "Bolt"), self.cfg.get("mic_device", ""),
@@ -1294,13 +1305,22 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
 
     def flavor(self, name):
         """A canned-line list: the animal version for animals, the robot one for the robot."""
+        kind = full_look(self.look)["animal"]
+        if name == "WAVE_LINES" and kind == "scout":
+            return scoutlib.WAVE_LINES
+        if name == "WAVE_LINES" and kind in robotlib.TYPES:
+            return robotlib.TYPES[kind]["wave"]
         return PET_FLAVOR[name] if self.is_pet() and name in PET_FLAVOR else globals()[name]
 
     def system_prompt(self):
         animal = full_look(self.look)["animal"]
-        what = "robot with rocket boots" if animal == "robot" else ANIMAL_NAMES[animal].lower()
-        extra = "" if animal == "robot" else (animallib.blurb(animal) + " You do everything with cute magic "
-                                              "(sparkles, little spells, magic portals), never gadgets, lasers or robot parts. ")
+        what = {"robot": "robot with rocket boots", "scout": "scout robot"}.get(animal, ANIMAL_NAMES[animal].lower())
+        extra = {"robot": "", "scout": scoutlib.BLURB}.get(animal)
+        if animal in robotlib.TYPES:
+            what, extra = f"{what} robot", robotlib.TYPES[animal]["blurb"]
+        if extra is None:
+            extra = (animallib.blurb(animal) + " You do everything with cute magic "
+                     "(sparkles, little spells, magic portals), never gadgets, lasers or robot parts. ")
         return (f"You are {self.cfg['name']}, a tiny pixel-art {what} who lives on the user's "
                 f"Windows taskbar and walks back and forth on it. {extra}{self.cfg['personality']} "
                 "Keep replies short (1-3 sentences) unless the user asks for detail. "
@@ -1324,6 +1344,12 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
         else:
             self.bubble.show_text(text, secs)
             self.bubble.place_over(self, self.area())
+
+    def say_logged(self, text, secs=8):
+        """Say it, and keep it in the chat history too (even when the chat is closed)."""
+        if not self.chat.isVisible():
+            self.chat.add(self.cfg["name"], text)
+        self.say(text, secs)
 
     def ding(self):
         if self.cfg.get("muted") or not winsound:
@@ -1684,7 +1710,7 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
                 self.set_state("wave", 45)
                 self.wave_cooldown = time.time() + 12
                 if not self.bubble.isVisible() and random.random() < float(self.cfg.get("wave_talk_chance", 0.3)):
-                    self.say(random.choice(WAVE_LINES), 2.5)
+                    self.say(random.choice(self.flavor("WAVE_LINES")), 2.5)
         self.cursor_near = near
 
     # ---------------------------------------------------------------- music & movies
@@ -2583,6 +2609,13 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
             msg = f"I don't know a bot called {who}. My bot friends: {names}."
             self.chat.add(self.cfg["name"], msg)
             return self.say(msg, 7)
+        pending, self.pending_reminder = self.pending_reminder, None
+        if pending and time.time() - pending[1] < 180:     # he just asked "when?"
+            if re.fullmatch(r"(?:never ?mind|cancel|stop|nothing|forget it|no)\W*", text.strip(), re.I):
+                return self.say_logged("Okay, no reminder.", 3)
+            due = parse_time_answer(text)
+            if due:
+                return self.add_reminder_at(due, pending[0])
         timer_skill = any(sk.key == "timer" and self.skill_mgr.enabled(sk) for sk in self.skill_mgr.skills)
         is_timer = timer_skill and re.search(r"\b(?:timers?|stop ?watch|count ?down)\b", text, re.I) \
             and not re.search(r"\bremind\b", text, re.I)
@@ -2590,8 +2623,8 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
         if isinstance(rem, tuple):
             return self.add_reminder_at(*rem)
         if rem == "unparsed":
-            return self.say("I'd love to remind you, but when? Try \"remind me in 20 minutes to …\", "
-                            "\"remind me at 5pm to …\" or /remind 10m …", 8)
+            self.pending_reminder = (reminder_subject(text), time.time())
+            return self.say_logged("Sure, when? You can just say a time, like \"3:30 pm\" or \"in 20 minutes\".", 10)
         trick = parse_trick(text)
         if trick:
             return self.do_trick(trick)
@@ -2697,6 +2730,7 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
             return self.say(random.choice(["Hmm, I didn't catch that.", "Say again?", "I heard nothing. Spooky."]),
                             3, voice=False)
         if re.fullmatch(r"(never ?mind|cancel|stop|nothing|forget it)\W*", text, re.I):
+            self.pending_reminder = None
             return self.say("Okay!", 2)
         if not self.chat.isVisible():
             self.bubble.show_text(f"🎙️ “{text}”", 4)
@@ -3129,12 +3163,12 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
         if repeat:
             first = "today" if due.date() == datetime.now().date() else (
                 "tomorrow" if (due.date() - datetime.now().date()).days == 1 else f"{due:%a %b %d}")
-            return self.say(f"Got it! I'll remind you {describe_repeat(repeat)} at {clock}: {what}. "
-                            f"First one is {first}.", 7)
+            return self.say_logged(f"Got it! I'll remind you {describe_repeat(repeat)} at {clock}: {what}. "
+                                   f"First one is {first}.", 7)
         when = clock
         if due.date() != datetime.now().date():
             when = f"{'tomorrow' if (due.date() - datetime.now().date()).days == 1 else f'{due:%a %b %d}'} at {when}"
-        self.say(f"Got it! I'll remind you {when}: {what}", 6)
+        self.say_logged(f"Got it! I'll remind you {'at ' if when == clock else ''}{when}: {what}", 6)
 
     def check_reminders(self):
         now = time.time()

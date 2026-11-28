@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     private val partRows = HashMap<String, View>()
     private var colorKeys = listOf<String>()
     private lateinit var themeSpin: Spinner
+    private lateinit var updateBtn: Button
     private val main = Handler(Looper.getMainLooper())
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -71,6 +72,9 @@ class MainActivity : Activity() {
         act("👥 Friends") { startActivity(Intent(this, FriendsActivity::class.java)) }
         status = label("", "#8f98a8").apply { gravity = Gravity.CENTER; textSize = 13f }
         col.addView(status)
+
+        updateBtn = button("") { startActivity(Intent(this, UpdateActivity::class.java)) }.apply { tag = "go"; visibility = View.GONE }
+        col.addView(updateBtn)
 
         header("1. Copy your PC setup")
         col.addView(label("On the PC: right-click Bolt → Share setup to phone (QR)…  Then scan it here."))
@@ -179,6 +183,13 @@ class MainActivity : Activity() {
         tricks.setOnCheckedChangeListener { _, c -> Prefs.trickMinutes = if (c) 15 else 0 }
         col.addView(tricks)
 
+        header("7. Updates")
+        col.addView(label("${Prefs.name} ${Updater.installed(this)}. Updates come from GitHub, and Android always asks before installing one."))
+        val upd = CheckBox(this).apply { text = "Check for updates once a day"; setTextColor(Color.WHITE); isChecked = Prefs.updateCheck }
+        upd.setOnCheckedChangeListener { _, c -> Prefs.updateCheck = c }
+        col.addView(upd)
+        col.addView(button("⬆  Check for updates") { startActivity(Intent(this, UpdateActivity::class.java)) })
+
         val sc = ScrollView(this).apply { setBackgroundColor(bg); addView(col) }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.deep)
@@ -248,6 +259,9 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
+        val up = Updater.found?.takeIf { it.version != Prefs.updateSkip }
+        updateBtn.visibility = if (up != null) View.VISIBLE else View.GONE
+        if (up != null) updateBtn.text = "⬆  Update to ${up.version}"
         status.text = if (Prefs.floating && Settings.canDrawOverlays(this)) "Tap ${Prefs.name} to chat · long-press for tricks · he's also roaming your screen"
         else "Tap ${Prefs.name} to chat · long-press for tricks · drag and drop him (careful!)"
     }

@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 import themes
+from kinds import is_robot
 
 BOX, BOX_DARK, TAPE = QColor("#c8955a"), QColor("#8a6236"), QColor("#f1e3b8")
 
@@ -199,8 +200,7 @@ class Visitor(QWidget):
         """The friend's own portal style: the theme they sent with the delivery, else a guess from their buddy."""
         if getattr(self, "portal_theme", None) in ("tech", "forest"):
             return self.portal_theme
-        animal = (self.look or {}).get("animal", "robot")
-        return "tech" if animal in ("robot", "", None) else "forest"
+        return "tech" if is_robot(self.look) else "forest"
 
     # ---------- script
     def climb_up(self, cx, top, cb=None):

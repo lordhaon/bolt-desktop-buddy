@@ -169,6 +169,12 @@ class BoltService : Service() {
             main.postDelayed(this, 1000)
         }
     }
+    private val updateRunnable = object : Runnable {
+        override fun run() {
+            Updater.dailyCheck(this@BoltService)
+            main.postDelayed(this, 3_600_000)       // the check itself runs about once a day
+        }
+    }
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             screenOn = i.action != Intent.ACTION_SCREEN_OFF
@@ -202,6 +208,7 @@ class BoltService : Service() {
         nextTrickTick = trickInterval()
         if (floating) main.post(tickRunnable)
         main.post(reminderRunnable)
+        main.postDelayed(updateRunnable, 15_000)
         linkUi = LinkUi(this).also { BotLink.listener = it }
         try { BotLink.start(this) } catch (_: Exception) {}
         if (floating) main.postDelayed({ say(listOf("Hi! I'm ${Prefs.name}. Tap me to chat!", "${Prefs.name}, reporting for duty!",
@@ -989,7 +996,7 @@ class BoltService : Service() {
         }
         // the letter comes from *their* world: forest if their buddy is an animal, tech if it's a robot
         val look = BotLink.friend(fid)?.let { BotLink.friendLook(it) }
-        val style = if (look != null && look["animal"] != "robot") "forest" else "tech"
+        val style = if (look != null && Robot.isPet(look)) "forest" else "tech"
         if (!flyLetter(false, style, show)) show()
     }
 

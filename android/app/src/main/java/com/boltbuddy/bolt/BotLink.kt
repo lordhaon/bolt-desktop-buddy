@@ -147,7 +147,7 @@ object BotLink {
 
     /** The portal style a friend's bot comes through: what they told us, else a guess from their buddy. */
     fun friendTheme(f: Friend) = f.theme.takeIf { it in THEMES }
-        ?: if (f.look.optString("animal", "robot") != "robot") "forest" else "tech"
+        ?: if (!Robot.isRobotKind(f.look.optString("animal", "robot"))) "forest" else "tech"
 
     /** A friend's current look as a map (for Robot.draw). */
     fun friendLook(f: Friend): Map<String, String> = Robot.fullLook(f.look.keys().asSequence().associateWith { f.look.optString(it) })

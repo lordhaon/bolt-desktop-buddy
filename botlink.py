@@ -37,6 +37,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from PySide6.QtCore import QObject, Signal
 
+from kinds import is_robot
+
 THEMES = ("tech", "forest")
 
 UDP_PORT = 5006
@@ -598,7 +600,7 @@ class BotLink(QObject):
         t = self.cfg.get("theme", "auto")
         if t in THEMES:
             return t
-        return "forest" if (self.cfg.get("look") or {}).get("animal", "robot") != "robot" else "tech"
+        return "tech" if is_robot(self.cfg.get("look")) else "forest"
 
     def _call(self, fid, path, obj, timeout=150):
         key = self.key_for(fid)

@@ -60,8 +60,9 @@ object Robot {
     val ROBOT_PARTS = listOf("head", "body", "legs", "antenna")
     /** Every choice on the Look screen, like the PC's PARTS: robot parts plus the animal and its colours. */
     val PARTS = linkedMapOf(
-        "animal" to linkedMapOf("robot" to "Robot").apply { putAll(Animals.NAMES) },
+        "animal" to linkedMapOf("robot" to "Robot").apply { putAll(Robots.NAMES); putAll(Animals.NAMES) },
         "color" to linkedMapOf("sky" to "Sky blue", "cherry" to "Cherry red", "lime" to "Toxic lime").apply {
+            Robots.COLORS.forEach { (k, v) -> put(k, v.label) }
             Animals.COLORS.forEach { (k, v) -> put(k, v.label) }
         },
         "head" to linkedMapOf("box" to "Box", "round" to "Round", "dome" to "Dome"),
@@ -73,7 +74,9 @@ object Robot {
 
     /** Which colour keys go with a buddy (the robot's palettes, or that animal's colours). */
     fun colorsFor(animal: String): List<String> =
-        if (animal == "robot") PALETTES.keys.toList() else Animals.COLORS.filterValues { it.animal == animal }.keys.toList()
+        if (animal == "robot") PALETTES.keys.toList()
+        else if (animal in Robots.NAMES) Robots.COLORS.filterValues { it.animal == animal }.keys.toList()
+        else Animals.COLORS.filterValues { it.animal == animal }.keys.toList()
 
     /** Which parts the Look screen shows for a buddy (animals only pick a colour). */
     fun partsFor(animal: String): List<String> = listOf("animal", "color") + if (animal == "robot") ROBOT_PARTS else emptyList()
@@ -86,12 +89,15 @@ object Robot {
         return out
     }
 
-    fun isPet(look: Map<String, String>?) = fullLook(look)["animal"] != "robot"
+    /** Robots get jets, the tech theme and the robot voice; everything else is an animal (like the PC's kinds.py). */
+    fun isRobotKind(animal: String?) = animal.isNullOrEmpty() || animal == "robot" || animal in Robots.NAMES
+    fun isPet(look: Map<String, String>?) = !isRobotKind(fullLook(look)["animal"])
 
     private val paint = Paint().apply { isAntiAlias = false }
 
     fun draw(cv: Canvas, s: Float, pose: Pose, lookIn: Map<String, String>?) {
         val look = fullLook(lookIn)
+        if (look["animal"] in Robots.NAMES) return Robots.draw(cv, s, pose, look["animal"]!!, look["color"]!!)
         if (look["animal"] != "robot") return Animals.draw(cv, s, pose, look["animal"]!!, look["color"]!!)
         val pal = PALETTES[look["color"]] ?: PALETTES["sky"]!!
         fun px(x: Float, y: Float, w: Float = 1f, h: Float = 1f, c: Int = OUT) {

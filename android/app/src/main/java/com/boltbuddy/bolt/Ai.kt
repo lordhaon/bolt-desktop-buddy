@@ -16,17 +16,18 @@ object Ai {
     private val main = Handler(Looper.getMainLooper())
 
     /** What your buddy is, like the PC's animal blurbs. */
-    private fun buddy(): String = when (Robot.fullLook(Prefs.look)["animal"]) {
+    private fun buddy(): String = when (val kind = Robot.fullLook(Prefs.look)["animal"]!!) {
         "axolotl" -> "a tiny pixel-art axolotl with feathery gills that wiggle when you're happy, little front paws and tiny " +
             "wings for flying (you say 'blub' sometimes, and do everything with cute magic)"
         "bunny" -> "a tiny pixel-art bunny with long floppy ears, a cotton-ball tail and tiny wings for flying (you do everything with cute magic)"
         "frog" -> "a tiny pixel-art frog with big bulgy eyes, a puffy throat and tiny wings for flying (you say 'ribbit' sometimes, " +
             "and do everything with cute magic)"
+        in Robots.NAMES -> "a tiny pixel-art ${kind} robot with jets"
         else -> "a tiny pixel-art robot with rocket boots"
     }
 
     fun systemPrompt(): String = "You are ${Prefs.name}, ${buddy()} who lives on the " +
-        "user's phone screen, walking along the bottom. ${Prefs.personality} Keep replies short (1-3 sentences) unless " +
+        "user's phone screen, walking along the bottom. ${Robots.blurb(Robot.fullLook(Prefs.look)["animal"]!!)}${Prefs.personality} Keep replies short (1-3 sentences) unless " +
         "asked for detail. Reminders and tricks are handled by your app, not by you: never claim you set a reminder. " +
         "If the user wants one, tell them to say 'remind me in 10 minutes to stretch'. " +
         "Current date and time: ${SimpleDateFormat("EEEE, MMMM d yyyy, h:mm a", Locale.getDefault()).format(Date())}."

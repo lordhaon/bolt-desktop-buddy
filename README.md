@@ -111,6 +111,9 @@ waves and flies. You can change:
 - **Theme**: *Match buddy* (default), *Tech* or *Enchanted forest*. It changes every panel around the buddy: chat box, speech bubble, reminder card, delivery cards, the app menu, right-click menus and the windows (Friends, Skills, Customize…). It also changes the portals. Tech has circuit traces and blinking LEDs, and its portals are glowing gates with chasing lights. The forest has vines, leaves, pine trees, mushrooms and fireflies, and its portals are fairy rings of leaves and sparkles. A visiting friend's portal matches *their* buddy, so an axolotl arrives through a fairy ring and a robot through a tech gate.
 - **Voice**: David or Zira, pitch, speed and, for the robot only, a robot voice effect. Animals always use a plain voice. **Test voice** lets you hear it before saving.
 
+- **Scout:** a curious explorer bot with one big lens, a dish ear, a backpack and bird legs, in four colors. He peeks in for a closer look, taps his toes when he's happy, and perks his ear up when he's listening. He counts as a robot: lasers, jets, the tech theme and the robot voice. Friends on versions without the Scout see a regular robot. (Drawn in `scout.py`; `kinds.py` lists which buddies are robots.)
+- **More robots:** Kettle (a teapot that puffs steam), Gyro (balances on one big wheel), Orbit (a floating orb with a ring and a tiny moon), Crab (stalk eyes and snapping pincers) and Tele (a walking retro TV). Each comes in four colors with its own greetings and personality, and all count as robots. Friends on older versions see a regular robot. (Drawn in `robots.py`.)
+
 Your choices are saved in `config.json` under `look` (for example `{"animal": "axolotl", "color": "pink"}`). An older look with no `animal` stays a robot.
 
 Friends see your buddy too. A friend's axolotl comes through the portal as an axolotl.
@@ -311,12 +314,15 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   - **Tap him** to chat (type, or the 🎙 button). Replies show in his bubble and are spoken.
   - **Long-press** for tricks and the menu.
   - **Drag and drop** him: he crashes, or catches himself with the rocket boots.
-- **Robot or animal:** under **3. Look**, pick a **Buddy**: the robot, an axolotl, a bunny or a frog, each in the PC's colors.
+- **Robot or animal:** under **3. Look**, pick a **Buddy**: the robot, Scout, Kettle, Gyro, Orbit, Crab, Tele, an axolotl, a bunny or a frog, each in the PC's colors.
   Animals look and act like they do on the PC: tiny fairy wings and a sparkle trail instead of rocket boots, a magic wand, their own lines when dropped or caught, a plain voice, and the AI knows what kind of animal it is.
 - **Theme:** *Match buddy* (default: robot → Tech, animals → Enchanted forest), *Tech* or *Enchanted forest*, like the PC.
   Tech is navy panels with circuit traces and blinking LEDs over a starry stage. The forest is mossy green panels with leafy corners, a dusky stage with pines, mushrooms and drifting fireflies, a parchment speech bubble and a fairy-ring portal. It applies to every screen (Friends, Messages, Chat, the menu and pop-ups).
 - **Reminders:** say "remind me every day at 9am to take my meds" the same way as on the PC. It pops up as a notification with **Snooze** and **Done** buttons, even when the app is closed.
   If the app is open, Bolt waves and shows it in his bubble. (In roaming mode he also flies onto a reminder card.)
+- **Updates:** about once a day the app asks GitHub if there's a newer release and tells you (turn it off under **7. Updates**, or tap **Check for updates** there any time).
+  **Update** downloads `Bolt.apk`, checks it against GitHub's size and SHA-256, and hands it to Android's installer, which asks first and refuses anything not signed like your copy.
+  The first time, Android asks you to allow Bolt to install apps. The phone's version number comes from `version.py`, the same as the PC's, so rebuild the APK for every release.
 - **Chat needs your Ollama server**, so the phone has to be on the same Wi-Fi (`ollama_url`, e.g. `http://192.168.2.5:11434`).
 - **Bot friends (files to and from the phone):** tap **👥 Friends** in the app.
   - **Pair:** your PC's Bolt shows up under *Bots nearby*. Tap **Be friends**, then accept on the PC. Both screens show the same 6-digit code; only accept if they match.

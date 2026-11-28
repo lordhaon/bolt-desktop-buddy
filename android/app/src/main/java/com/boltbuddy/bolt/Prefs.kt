@@ -51,6 +51,11 @@ object Prefs {
     /** "auto" (robot -> tech, animals -> enchanted forest), "tech" or "forest", like the PC's theme setting. */
     var theme: String get() = str("theme", "auto"); set(v) = put("theme", v)
 
+    // ---- updates from GitHub
+    var updateCheck: Boolean get() = sp.getBoolean("update_check", true); set(v) = put("update_check", v)
+    var updateChecked: Long get() = sp.getLong("update_checked", 0L); set(v) = put("update_checked", v)
+    var updateSkip: String get() = str("update_skip", ""); set(v) = put("update_skip", v)
+
     var look: Map<String, String>
         get() = try {
             val o = JSONObject(str("look", "{}"))

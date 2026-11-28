@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// one version number for the PC and the phone: version.py (1.3.0 -> versionCode 10300)
+val boltVersion = Regex("VERSION = \"([0-9.]+)\"").find(rootProject.file("../version.py").readText())!!.groupValues[1]
+val (vMajor, vMinor, vPatch) = boltVersion.split(".").map { it.toInt() }
+
 android {
     namespace = "com.boltbuddy.bolt"
     compileSdk = 35
@@ -11,8 +15,8 @@ android {
         applicationId = "com.boltbuddy.bolt"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = vMajor * 10000 + vMinor * 100 + vPatch
+        versionName = boltVersion
     }
 
     buildTypes {
@@ -34,4 +38,5 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("androidx.core:core:1.13.1")      // the scanner needs this at runtime (camera permission check)
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013")
 }
