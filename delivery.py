@@ -679,6 +679,8 @@ class DeliveryMixin:
         def landed():
             self.task_active = False
             n = self.cfg.get("name", "Bolt")
+            if getattr(self, "entrance_msg", None):
+                return self.say(self.entrance_msg, 8)
             self.say(random.choice([f"Hi! I'm {n}. This taskbar is my new home. Click me to chat!",
                                     f"*whoosh* Made it! I'm {n}. Click me to chat, right-click for everything else."]), 9)
         self.land_softly(landed)

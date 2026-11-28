@@ -20,6 +20,15 @@ Run the wizard again any time: right-click → **Setup…** (Bolt restarts to pi
 menu's **Bolt setup**. Installed, your settings, reminders, messages and voice models live in `%APPDATA%\Bolt`.
 Uninstalling removes the right-click entries and autostart, and asks whether to delete that folder too.
 
+## Updates
+Bolt checks this repo's GitHub releases 90 seconds after starting and then every 6 hours. When there's a newer
+version he dings and shows a card with what's new: **Update now**, **Later**, or **Skip this one**.
+Update now downloads `BoltSetup.exe` (with a progress bar), checks it against GitHub's SHA-256 checksum,
+installs it quietly, and the new version drops back in through the portal. Your settings and data are kept.
+- Right-click → **Check for updates** checks right away; it turns into **⬆ Update to x.y.z…** when one is waiting.
+- `"update_check": false` in config turns the automatic check off. `skip_version` remembers a skipped version.
+- Running from source, the card links to GitHub instead (update with `git pull`).
+
 ## Run from source
 Double-click **Start Bot.vbs** (no console window), or run `python bot.py` to see errors.
 From source everything stays in this folder. `python bot.py --setup` opens the setup wizard.
@@ -27,11 +36,14 @@ To start it with Windows, put a shortcut to `Start Bot.vbs` in `shell:startup` (
 
 ## Building the installer
 ```
-pyinstaller bolt.spec --noconfirm
-"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\bolt.iss
+.\build.ps1
 ```
-That makes `dist\Bolt\` (the app) and `dist\BoltSetup.exe`. The voice models aren't bundled; the wizard
+It runs PyInstaller and Inno Setup with the version from `version.py`. That makes `dist\Bolt\` (the app) and `dist\BoltSetup.exe`. The voice models aren't bundled; the wizard
 downloads them. `dist\Bolt\Bolt.exe --selftest` writes a check of every bundled library to `%APPDATA%\Bolt\selftest.txt`.
+
+To ship an update: bump `VERSION` in `version.py`, run `.\build.ps1`, and publish a GitHub release tagged
+`vX.Y.Z` with `BoltSetup.exe` attached. Start the notes with a `## What's new` section: that's what the update
+card shows.
 
 ## Using it
 - **Move your mouse near him:** he turns to you, smiles and waves, and sometimes says hi.

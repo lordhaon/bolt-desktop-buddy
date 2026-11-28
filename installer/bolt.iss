@@ -1,10 +1,13 @@
 ; Inno Setup script for BoltSetup.exe
-; Build:  pyinstaller bolt.spec --noconfirm   then   ISCC installer\bolt.iss
+; Build with .\build.ps1 (it passes /DAppVersion=... from version.py).
 ; Per-user install (no admin prompt) into %LOCALAPPDATA%\Programs\Bolt.
 ; Your settings, messages and voice models live in %APPDATA%\Bolt and are kept on uninstall.
+; Bolt updates itself by running this installer with /VERYSILENT /update=1.
 
 #define AppName "Bolt"
-#define AppVersion "1.0.0"
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
 
 [Setup]
 AppId={{6B0F2C7E-6E1B-4C55-9A3D-B07D3E5A11C1}
@@ -47,12 +50,19 @@ Name: "{autodesktop}\Bolt"; Filename: "{app}\Bolt.exe"; Tasks: desktopicon
 [Run]
 ; starts Bolt; on a first install that opens the setup wizard (make your buddy, pick a brain, extras)
 Filename: "{app}\Bolt.exe"; Description: "Start Bolt now"; Flags: nowait postinstall skipifsilent
+; self-update: start the new version, which drops back in through the portal
+Filename: "{app}\Bolt.exe"; Parameters: "--updated"; Flags: nowait; Check: IsUpdate
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im Bolt.exe"; Flags: runhidden; RunOnceId: "StopBolt"
 Filename: "{app}\Bolt.exe"; Parameters: "--cleanup"; Flags: runhidden waituntilterminated; RunOnceId: "Cleanup"
 
 [Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then

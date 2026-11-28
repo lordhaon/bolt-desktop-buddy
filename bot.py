@@ -57,6 +57,8 @@ import themes
 
 from paths import APP_DIR, DATA_DIR, launch_command
 import subprocess
+from updater import UpdateCard, Updater, clean_old, run_installer
+from version import VERSION
 HERE = APP_DIR
 CONFIG_PATH = DATA_DIR / "config.json"
 REMINDERS_PATH = DATA_DIR / "reminders.json"
@@ -107,6 +109,8 @@ DEFAULT_CONFIG = {
     "email_announce": True,    # tell you when new mail arrives
     "skills": {},              # per-skill settings (e.g. weather city), managed by the skills themselves
     "skills_disabled": [],     # skill file names turned off in the Skills window
+    "update_check": True,      # look for new versions on GitHub (once at start, then every 6 hours)
+    "skip_version": "",        # an update you said "skip this one" to
     "link_enabled": True,      # bot friends: find nearby bots and swap files with them
     "link_port": 5007,
     "link_max_gb": 4,          # biggest delivery you will accept
@@ -1089,7 +1093,7 @@ def idle_seconds():
 
 
 class Bot(DeliveryMixin, TrickMixin, QWidget):
-    def __init__(self, entrance=False):
+    def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -1238,6 +1242,9 @@ class Bot(DeliveryMixin, TrickMixin, QWidget):
             lambda r: self.toggle_chat() if r == QSystemTrayIcon.Trigger else None)
         self.tray.show()
 
+        self.init_updates()
+        if updated:
+            self.entrance_msg = f"Ta-da! I'm now version {VERSION}. Same me, just shinier."
         QTimer(self, interval=33, timeout=self.tick).start()
         QTimer(self, interval=1000, timeout=self.check_reminders).start()
         QTimer(self, interval=120_000, timeout=self.check_health).start()
@@ -2326,6 +2333,7 @@ class Bot(DeliveryMixin, TrickMixin, QWidget):
         m.addAction("Listen now (talk to me)", self.listen_now)
         m.addAction("Come here", self.come_here)
         m.addAction("Setup…", self.run_setup)
+        self.update_action = m.addAction("Check for updates", lambda: self.updater.check(manual=True))
         m.addAction("Open config.json", lambda: os.startfile(CONFIG_PATH))
         m.addAction("Reload config", self.reload_config)
         m.addSeparator()
@@ -2426,6 +2434,82 @@ class Bot(DeliveryMixin, TrickMixin, QWidget):
             QTimer.singleShot(1200, self.restart)
         self.wizard.finished.connect(done)
         self.wizard.show()
+
+    # ---------------------------------------------------------------- updates
+    def init_updates(self):
+        self.updater = Updater()
+        self.update_info = None
+        self.update_card = None
+        self.updater.found.connect(self.on_update_found)
+        self.updater.up_to_date.connect(
+            lambda manual: manual and self.say(f"I'm up to date! (version {VERSION})", 5))
+        self.updater.check_failed.connect(
+            lambda err, manual: manual and self.say(f"Couldn't check for updates ({err}).", 7))
+        self.updater.progress.connect(lambda f: self.update_card and self.update_card.set_progress(f))
+        self.updater.downloaded.connect(self.on_update_downloaded)
+        self.updater.download_failed.connect(self.on_update_failed)
+        clean_old()
+        if self.cfg.get("update_check", True):
+            QTimer.singleShot(90_000, self.updater.check)
+            QTimer(self, interval=6 * 3600 * 1000, timeout=self.updater.check).start()
+
+    def on_update_found(self, info, manual):
+        self.update_action.setText(f"⬆ Update to {info['version']}…")
+        known = self.update_info and self.update_info["version"] == info["version"]
+        self.update_info = info
+        if not manual and (known or info["version"] == self.cfg.get("skip_version")):
+            return                                         # already told you, or you skipped this one
+        self.show_update_card()
+        if not manual:
+            self.ding()
+        self.say(f"Psst! Version {info['version']} is out.", 6)
+
+    def show_update_card(self):
+        if self.update_card is None:
+            self.update_card = UpdateCard()
+            self.update_card.answered.connect(self.on_update_answer)
+            self.update_card.closed.connect(self.update_card.hide)
+            self.update_card.skip.connect(self.skip_update)
+        if not self.updater.busy:
+            self.update_card.offer(self.update_info, self.cfg.get("name", "Bolt"))
+        self.update_card.place_above(self.x() + self.width() / 2, self.y())
+
+    def skip_update(self):
+        self.cfg["skip_version"] = self.update_info["version"]
+        save_config(self.cfg)
+        self.update_card.hide()
+        self.say("Okay, I'll skip that one and tell you about the next.", 5)
+
+    def on_update_answer(self, yes):
+        if not yes:                                        # cancel while downloading
+            self.updater.cancel.set()
+            return self.update_card.hide()
+        self.update_card.downloading(self.update_info)
+        self.update_card.place_above(self.x() + self.width() / 2, self.y())
+        self.updater.download(self.update_info)
+
+    def on_update_failed(self, err):
+        if err == "cancelled":
+            return self.say("Update cancelled.", 4)
+        card = self.update_card
+        card.failed(err)
+        card.title.setText("❌ Update didn't download")
+        card.place_above(self.x() + self.width() / 2, self.y())
+        self.say("The update didn't work. Try again later from the right-click menu.", 7)
+
+    def on_update_downloaded(self, path):
+        self.update_card.installing(self.update_info, self.cfg.get("name", "Bolt"))
+        self.update_card.place_above(self.x() + self.width() / 2, self.y())
+        self.say("Brb, upgrading myself! 🔧", 4)
+        self.spawn("sparks", 4)
+
+        def go():
+            try:
+                run_installer(path)
+            except Exception as e:
+                return self.on_update_failed(f"couldn't start the installer ({e})")
+            QTimer.singleShot(800, self.quit)
+        QTimer.singleShot(1800, go)
 
     def restart(self):
         subprocess.Popen(launch_command() + ["--after", str(os.getpid())], close_fds=True,
@@ -3369,6 +3453,7 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("Taskbar Bot")
     first = not CONFIG_PATH.exists() or "--setup" in args
+    updated = "--updated" in args
     if first:
         cfg = load_config() if CONFIG_PATH.exists() else dict(DEFAULT_CONFIG)   # nothing saved until it's done
         wiz = make_wizard(cfg)
@@ -3377,7 +3462,7 @@ def main():
         else:
             cfg["setup_done"] = True               # skipped: don't ask again every start
         save_config(cfg)
-    bot = Bot(entrance=first)  # noqa: F841
+    bot = Bot(entrance=first or updated, updated=updated)  # noqa: F841
     sys.exit(app.exec())
 
 
