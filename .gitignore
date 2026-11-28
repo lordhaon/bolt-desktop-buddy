@@ -1,0 +1,35 @@
+# your own data (settings, reminders, messages, inbox): never commit
+config.json
+reminders.json
+dm_history.json
+email_state.json
+selftest.txt
+skills/data/
+*.bak
+
+# downloaded voice models (the setup wizard fetches them)
+models/
+
+# build output
+build/
+dist/
+*.apk
+__pycache__/
+*.pyc
+
+# Android
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+*.iml
+*.jks
+*.keystore
+
+# editors / OS
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+desktop.ini

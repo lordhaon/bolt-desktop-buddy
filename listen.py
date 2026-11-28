@@ -1,0 +1,272 @@
+"""Wake word + speech-to-text, all offline.
+
+Vosk listens all the time for "hey <name>" / "okay <name>" using a tiny grammar (cheap on CPU).
+After the wake word we record until you stop talking, then Whisper (faster-whisper, base.en)
+turns it into text.
+"""
+import json
+import math
+import os
+import struct
+import threading
+import time
+import wave
+
+import numpy as np
+from PySide6.QtCore import QObject, Signal
+
+from paths import MODELS_DIR
+VOSK_MODEL = MODELS_DIR / "vosk-model-small-en-us-0.15"
+WHISPER_ROOT = MODELS_DIR / "whisper"                       # Hugging Face cache layout (older downloads)
+WHISPER_DIR = MODELS_DIR / "faster-whisper-base.en"        # plain folder (what the setup wizard downloads)
+
+
+def models_ready():
+    return VOSK_MODEL.exists()
+RATE = 16000
+CHUNK = 1600                # 0.1 s
+WAKE_PREFIXES = ("hey", "okay", "hi")       # "ok" is treated as "okay"
+
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("HF_HUB_OFFLINE", "1")          # models are already in ./models
+os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+
+
+def find_mic(pa, want=""):
+    """Index of the input device whose name contains `want` (None = Windows default)."""
+    if not want:
+        return None
+    for i in range(pa.get_device_count()):
+        d = pa.get_device_info_by_index(i)
+        if d.get("maxInputChannels", 0) > 0 and want.lower() in d["name"].lower():
+            return i
+    return None
+
+
+def list_mics():
+    import pyaudio
+    pa = pyaudio.PyAudio()
+    try:
+        names = []
+        for i in range(pa.get_device_count()):
+            d = pa.get_device_info_by_index(i)
+            if d.get("maxInputChannels", 0) > 0 and d.get("hostApi") == 0 and d["name"] not in names:
+                names.append(d["name"])
+        return names
+    finally:
+        pa.terminate()
+
+
+def rms(chunk):
+    a = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
+    return float(np.sqrt(np.mean(a * a))) if a.size else 0.0
+
+
+def make_chime(path, notes, dur=0.11, vol=0.35):
+    """Little sine 'bloop' WAV: a rising pair for listening, falling for done."""
+    sr = 22050
+    frames = []
+    for f in notes:
+        n = int(sr * dur)
+        for i in range(n):
+            env = min(1.0, i / (sr * 0.01)) * (1 - i / n) ** 1.5
+            v = math.sin(2 * math.pi * f * i / sr) + 0.3 * math.sin(4 * math.pi * f * i / sr)
+            frames.append(struct.pack("<h", int(v * env * vol * 32767 / 1.3)))
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(b"".join(frames))
+
+
+class Listener(QObject):
+    ready = Signal(str)          # "" when ready, else an error message
+    woke = Signal(str)           # the wake phrase heard
+    level = Signal(float)        # 0..1 mic level while recording
+    thinking = Signal()          # recording finished, transcribing
+    heard = Signal(str)          # what you said ("" = nothing)
+
+    def __init__(self, name="Bolt", mic="", sensitivity=0.6, is_busy=None):
+        super().__init__()
+        self.name = name
+        self.mic = mic
+        self.sensitivity = sensitivity
+        self.is_busy = is_busy or (lambda: False)
+        self.enabled = True
+        self._force = False
+        self._grammar_dirty = False
+        self._stop = threading.Event()
+        self.thread = None
+        self.whisper = None
+
+    # ---- control
+    def start(self):
+        if self.thread and self.thread.is_alive():
+            return
+        self._stop.clear()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self._stop.set()
+
+    def listen_now(self):
+        """Skip the wake word (menu 'Listen now' / push to talk)."""
+        self._force = True
+
+    def set_name(self, name):
+        self.name = name
+        self._grammar_dirty = True
+
+    # ---- worker
+    def _grammar(self):
+        words = " ".join(w for w in self.name.lower().replace("-", " ").split() if w.isalpha())
+        phrases = [f"{p} {words}" for p in WAKE_PREFIXES]
+        # decoys soak up similar-sounding chatter so it doesn't get forced into the wake phrase
+        decoys = ["hey", "okay", "hi", "hello", "yeah", "the", "a", "and", "what", "how", "about", words]
+        return json.dumps(phrases + decoys + ["[unk]"])
+
+    def _make_rec(self, model):
+        from vosk import KaldiRecognizer
+        rec = KaldiRecognizer(model, RATE, self._grammar())
+        rec.SetWords(True)
+        self._grammar_dirty = False
+        return rec
+
+    def _load_whisper(self):
+        try:
+            from faster_whisper import WhisperModel
+            if (WHISPER_DIR / "model.bin").exists():
+                self.whisper = WhisperModel(str(WHISPER_DIR), device="cpu", compute_type="int8", cpu_threads=4)
+            else:
+                self.whisper = WhisperModel("base.en", device="cpu", compute_type="int8",
+                                            download_root=str(WHISPER_ROOT), local_files_only=True,
+                                            cpu_threads=4)
+        except Exception as e:
+            print("whisper unavailable, falling back to vosk:", e)
+            self.whisper = None
+
+    def _wake_hit(self, result):
+        """Wake phrase in a Vosk result, with every word confident enough."""
+        words = result.get("result") or []
+        text = ["okay" if w["word"] == "ok" else w["word"] for w in words]
+        name = [w for w in self.name.lower().replace("-", " ").split() if w.isalpha()]
+        if not name:
+            return None
+        for i in range(len(text) - len(name)):
+            if text[i] in WAKE_PREFIXES and text[i + 1:i + 1 + len(name)] == name:
+                conf = min(1.0 if text[i] == "okay" else words[i]["conf"],      # ok/okay split their score
+                           *(w["conf"] for w in words[i + 1:i + 1 + len(name)]))
+                if conf >= self.sensitivity:
+                    more = len(text) > i + 1 + len(name)          # kept talking: "hey bolt what time is it"
+                    return " ".join(text[i:i + 1 + len(name)]), more
+        return None
+
+    def _run(self):
+        try:
+            import pyaudio
+            from vosk import Model, SetLogLevel
+            SetLogLevel(-1)
+            if not VOSK_MODEL.exists():
+                raise RuntimeError("the voice models aren't downloaded yet (right-click me → Setup…)")
+            model = Model(str(VOSK_MODEL))
+            self._vosk_model = model
+            pa = pyaudio.PyAudio()
+            stream = pa.open(format=pyaudio.paInt16, channels=1, rate=RATE, input=True,
+                             frames_per_buffer=CHUNK, input_device_index=find_mic(pa, self.mic))
+        except Exception as e:
+            self.ready.emit(f"Speech didn't start: {e}")
+            return
+        threading.Thread(target=self._load_whisper, daemon=True).start()
+        rec = self._make_rec(model)
+        self.ready.emit("")
+        noise = 200.0
+        utt = []                 # audio of the phrase Vosk is currently working on
+        try:
+            while not self._stop.is_set():
+                chunk = stream.read(CHUNK, exception_on_overflow=False)
+                if self._grammar_dirty:
+                    rec = self._make_rec(model)
+                if self._force:
+                    self._force = False
+                    self.woke.emit("")
+                    self._record(stream, noise)
+                    rec = self._make_rec(model)
+                    continue
+                if not self.enabled or self.is_busy():
+                    if utt:
+                        rec = self._make_rec(model)   # forget half-heard audio (e.g. his own voice)
+                        utt = []
+                    continue
+                level = rms(chunk)
+                noise = noise * 0.98 + min(level, noise * 3) * 0.02     # background loudness
+                utt.append(chunk)
+                if rec.AcceptWaveform(chunk):
+                    hit = self._wake_hit(json.loads(rec.Result()))
+                    said = b"".join(utt)
+                    utt = []
+                    if hit:
+                        phrase, more = hit
+                        self.woke.emit(phrase)
+                        text = self._after_name(self._transcribe(said)) if more else ""
+                        if text:
+                            self.thinking.emit()
+                            self.heard.emit(text)
+                        else:
+                            self._record(stream, noise)
+                        rec = self._make_rec(model)
+                elif len(utt) > 150:
+                    utt = utt[-150:]                                # never keep more than 15 s
+        finally:
+            stream.stop_stream()
+            stream.close()
+            pa.terminate()
+
+    def _record(self, stream, noise):
+        """Record until you've stopped talking, then transcribe."""
+        thresh = max(noise * 2.8, 350.0)
+        frames, started, quiet, t0 = [], False, 0, time.time()
+        while not self._stop.is_set():
+            chunk = stream.read(CHUNK, exception_on_overflow=False)
+            frames.append(chunk)
+            lv = rms(chunk)
+            self.level.emit(min(1.0, lv / (thresh * 4)))
+            if lv > thresh:
+                started, quiet = True, 0
+            else:
+                quiet += 1
+            el = time.time() - t0
+            if (not started and el > 6) or (started and quiet >= 9) or el > 15:
+                break
+        self.thinking.emit()
+        if not started:
+            self.heard.emit("")
+            return
+        self.heard.emit(self._transcribe(b"".join(frames)))
+
+    def _after_name(self, text):
+        """'Hey Bolt, what time is it?' -> 'what time is it?'"""
+        low = text.lower()
+        for w in self.name.lower().split()[-1:]:
+            k = low.find(w)
+            if k >= 0:
+                return text[k + len(w):].lstrip(" ,.!?-").strip()
+        return ""
+
+    def _transcribe(self, pcm):
+        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        if self.whisper is None:
+            from vosk import KaldiRecognizer
+            r = KaldiRecognizer(self._vosk_model, RATE)
+            r.AcceptWaveform(pcm)
+            return json.loads(r.FinalResult()).get("text", "").strip()
+        try:
+            segs, _ = self.whisper.transcribe(audio, language="en", beam_size=1, vad_filter=False,
+                                              condition_on_previous_text=False, without_timestamps=True)
+            text = " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.7).strip()
+        except Exception as e:
+            print("transcribe failed:", e)
+            return ""
+        if text.lower().strip(" .!") in ("", "you", "thank you", "thanks for watching", "bye"):
+            return ""          # Whisper's favourite hallucinations on near-silence
+        return text

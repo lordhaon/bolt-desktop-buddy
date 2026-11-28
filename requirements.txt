@@ -1,0 +1,15 @@
+# Bolt desktop buddy (Windows, Python 3.11)
+PySide6>=6.6
+pywin32
+numpy
+psutil
+cryptography
+truststore
+qrcode
+websockets
+# voice input ("Hey Bolt"); the models themselves are downloaded by the setup wizard
+vosk
+faster-whisper
+PyAudio
+# building the installer
+pyinstaller>=6.11

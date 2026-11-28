@@ -1,0 +1,342 @@
+# Taskbar Bot
+
+A little pixel robot that walks along your taskbar, pops alerts, and chats through
+Ollama on the media server (or a cloud AI API).
+
+## Install (the easy way)
+Run **BoltSetup.exe**. It installs for just you (no admin prompt) into `%LOCALAPPDATA%\Programs\Bolt`,
+adds Bolt to the Start menu, and starts him. The first start opens a setup wizard:
+
+1. **Welcome:** what your buddy does.
+2. **Your buddy:** animal or robot, colours, name, personality and voice (the same editor as Customize…).
+3. **Brain:** Ollama (free; **Find Ollama** searches this PC and your home network and lists its models),
+   OpenAI, Claude, or "No AI for now". **Test it** asks the AI a quick question. API keys go into Windows
+   Credential Manager, not into `config.json`.
+4. **Extras:** listen for "Hey <name>" (downloads ~185 MB of offline speech models, with a progress bar and a
+   Skip button), pass on notifications, right-click → Send with <name>, bot friends, start with Windows.
+5. **Done:** click Finish and a portal opens above the network icon. Your buddy drops out of it onto the taskbar.
+
+Run the wizard again any time: right-click → **Setup…** (Bolt restarts to pick up the changes), or the Start
+menu's **Bolt setup**. Installed, your settings, reminders, messages and voice models live in `%APPDATA%\Bolt`.
+Uninstalling removes the right-click entries and autostart, and asks whether to delete that folder too.
+
+## Run from source
+Double-click **Start Bot.vbs** (no console window), or run `python bot.py` to see errors.
+From source everything stays in this folder. `python bot.py --setup` opens the setup wizard.
+To start it with Windows, put a shortcut to `Start Bot.vbs` in `shell:startup` (or tick it in the wizard).
+
+## Building the installer
+```
+pyinstaller bolt.spec --noconfirm
+"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\bolt.iss
+```
+That makes `dist\Bolt\` (the app) and `dist\BoltSetup.exe`. The voice models aren't bundled; the wizard
+downloads them. `dist\Bolt\Bolt.exe --selftest` writes a check of every bundled library to `%APPDATA%\Bolt\selftest.txt`.
+
+## Using it
+- **Move your mouse near him:** he turns to you, smiles and waves, and sometimes says hi.
+  He waves at most once every 12 seconds. Set the distance with `wave_radius` (0 = off) and how
+  often he speaks with `wave_talk_chance`.
+- **Left-click** the bot: open or close the chat. If it's showing an alert, clicking dismisses the alert.
+- **Drag** the bot to pick it up. When you let go, it falls back onto the taskbar.
+  How badly the landing goes depends on the height:
+  - **Low:** a little "oof".
+  - **Middle of the screen:** it squashes, throws sparks and gets dizzy stars.
+  - **Top of the screen:** it bounces, goes flat, its screen cracks and its antenna bends,
+    and it limps and smokes for a minute.
+
+  Each drop is a coin flip (`catch_chance`, default 0.5): his rocket boots may fire in time,
+  so he brakes mid-air and lands softly instead of crashing.
+  Each time it says something about it, either a canned line or one the AI writes, and it
+  counts repeat drops. Flick sideways as you let go to throw it. Clicking it while it's
+  down gets a complaint. To add your own lines, edit `OUCH`, `OUCH_REPEAT`, `POKE` and `PICKUP` in `bot.py`.
+- **Right-click** the bot or the tray icon: open the menu (reminders, mute, config, quit).
+- Chat commands: `/remind 10m stretch`, `/remind 3:30pm call mom`, `/reminders`,
+  `/model qwen2.5:7b`, `/clear`, `/mute`, `/help`.
+  Plain English also works, for example:
+  - "remind me in 20 minutes to check the oven"
+  - "remind me to call mom at 5pm"
+  - "set a reminder for half an hour"
+  - "remind me tomorrow at 9am about the dentist"
+  - "remind me every day at 9am to take my meds" (also "daily at 2pm", "every morning",
+    "every night", "every weekday at 8:30am", "every monday at 6pm")
+
+  Repeating reminders come back on their next day after they fire. Type `/reminders` to see a
+  numbered list, then `/forget 2` (or `/forget meds`) to delete one.
+  If the pop-up sits there while you're away from the PC (no mouse or keyboard) for 30 minutes
+  (`reminder_idle_dismiss_minutes`, 0 = never), Bolt puts it away and tells you what it was when you get back.
+
+  When a reminder is due, he flies to your main screen (from any monitor). A reminder card
+  pops up there, and he lands on top of it and waves until you click **Done** or **Snooze**
+  (`snooze_minutes`, default 10). Then his boots carry him back down to the taskbar. You can drag
+  the card around and he rides along on top.
+  Reminders are saved in `reminders.json` and survive restarts. If a reminder comes due while
+  the bot is closed, he tells you about it as soon as he starts again.
+- **Random conversations:** about every 20 minutes the bot hops and blurts out
+  something off the wall. Click the bubble to answer and the chat picks up from there.
+  To get one right away, type `/random` or choose *Start a random conversation* from the menu.
+  To add your own topics or tones, edit `CONVO_SEEDS` and `CONVO_MOODS` in `bot.py`.
+
+## Customizing your bot (robot or cute animal)
+To open the editor, right-click the bot and choose **Customize…**. It shows a live preview that walks,
+waves and flies. You can change:
+- **Name** and **personality**. The AI uses both.
+- **Buddy:** pick what lives on your taskbar. Everything works the same for all of them: chat, voice, reminders, tricks, deliveries and so on.
+  - **Robot** (Bolt). Head: Box / Round / Dome · Body: Classic / Barrel / Slim · Legs: Rocket boots / Springs / Mech feet · Antenna: Ball / Twin / Propeller · Color: Sky blue / Cherry red / Toxic lime
+  - **Axolotl**, with wiggly gills. Colors: Pink / Wild / Gold / White
+  - **Bunny**, with floppy ears and a cotton tail. Colors: Cream / Gray / Cocoa
+  - **Frog**, with bulgy eyes and a puffy throat. Colors: Leaf / Blue / Berry
+
+  Animals fly on tiny wings and leave a trail of magic sparkles instead of rocket flames. Animals use magic, not robot gadgets: when you send a file, they cast a sparkly **magic peek** at it (instead of the red laser scan), and a gold star means it's checked. They have magic-themed lines for deliveries and tricks. They eat real popcorn at the movies, juggle bubbles, and get a bandage instead of a cracked screen. They also have their own lines when dropped, dancing or hopping screens, and the AI is told what kind of animal it is. **Surprise me** picks a random buddy and colors.
+- **Theme**: *Match buddy* (default), *Tech* or *Enchanted forest*. It changes every panel around the buddy: chat box, speech bubble, reminder card, delivery cards, the app menu, right-click menus and the windows (Friends, Skills, Customize…). It also changes the portals. Tech has circuit traces and blinking LEDs, and its portals are glowing gates with chasing lights. The forest has vines, leaves, pine trees, mushrooms and fireflies, and its portals are fairy rings of leaves and sparkles. A visiting friend's portal matches *their* buddy, so an axolotl arrives through a fairy ring and a robot through a tech gate.
+- **Voice**: David or Zira, pitch, speed and, for the robot only, a robot voice effect. Animals always use a plain voice. **Test voice** lets you hear it before saving.
+
+Your choices are saved in `config.json` under `look` (for example `{"animal": "axolotl", "color": "pink"}`). An older look with no `animal` stays a robot.
+
+Friends see your buddy too. A friend's axolotl comes through the portal as an axolotl.
+
+To add robot parts, add them to `PARTS` / `PALETTES` in `bot.py` and draw them in `draw_classic_robot`. To add an animal, give it a shape in `ANIMALS` and colors in `COLORS` in `animals.py`.
+
+## Talking out loud
+Bolt speaks everything he says: bubbles, alerts, drop reactions, conversation starters and chat replies.
+His voice is the built-in Windows voice (David or Zira) run through a robot filter, and his mouth moves while he talks.
+Each line is ready in about 0.2 s, works offline, and needs no installs.
+
+- To toggle it, right-click Bolt and choose **Talk out loud**, or type `/voice on` / `/voice off`. **Muted** also silences him.
+- To switch voices, type `/voice zira` or `/voice david`. Type `/voice` on its own to list voices.
+- Tune it in `config.json` with `voice_pitch`, `voice_rate` and `voice_robot` (0 = normal, 1 = full tin can).
+  To stop him reading chat replies aloud, set `speak_chat` to false.
+- For a more natural neural voice, download Piper (piper.exe plus a `.onnx` voice), then set
+  `"voice_engine": "piper"`, `piper_exe` and `piper_model`.
+
+## Talking to him (voice input)
+Say **"Hey Bolt"**, **"Okay Bolt"** or **"Hi Bolt"** (it uses whatever name you gave him). He plays a rising chime,
+pulls out a microphone, and blue sound bars bounce as you talk. When you stop, he thinks for a second
+(about 0.5 s), plays a falling chime, and answers out loud in his bubble.
+- Say it in two steps ("Hey Bolt" … "remind me in 10 minutes to check the oven") or in one breath
+  ("Okay Bolt, open spotify"). Anything you can type works: reminders, opening apps, chat.
+- To back out, say "never mind" or "cancel".
+- **Listen now (talk to me)** in the right-click menu (or `/listen`) skips the wake word.
+- Turn it off with **Listen for "Hey Bolt"** in the menu or `/listen off`.
+- Mic: `/listen mics` lists them, and `/listen mic razer` picks one. `mic_device` in config holds the choice, and empty means the Windows default.
+- If he wakes up by accident, raise `wake_sensitivity` (default 0.6). If he misses you, lower it.
+- He doesn't listen for the wake word while he's talking, so he can't wake himself up.
+
+Everything runs offline on your PC. [Vosk](https://alphacephei.com/vosk/) (small English model) listens for the wake word,
+and Whisper `base.en` (faster-whisper, CPU) writes down what you said. Both models live in `models/` (about 210 MB;
+`%APPDATA%\Bolt\models` when installed, downloaded by the setup wizard), and nothing you say leaves the computer.
+
+## Tricks
+Ask out loud ("Hey Bolt, do a backflip"), type it in the chat, use `/trick <name>`, or right-click → **Tricks**.
+
+| say… | he… |
+|---|---|
+| "dance" / "boogie" | runs through all four dance moves with music notes, no music needed |
+| "do a backflip" / "flip" | crouches, flips through the air, and sticks the landing |
+| "loop de loop" | fires his rocket boots and flies a full vertical loop |
+| "barrel roll" / "spin" | rockets up and spins twice in mid-air |
+| "draw a heart" / "skywrite" | flies up and traces a big pink heart in smoke that slowly fades |
+| "moonwalk" | glides backwards across the taskbar |
+| "play dead" | keels over with X eyes, then springs up: "Just kidding!" |
+| "juggle" | juggles three bolts over his head |
+| "take a bow" | bows |
+| "do a trick" | picks one at random |
+| "show off" / "do all your tricks" | three random tricks in a row, then a bow |
+
+`/tricks` lists them. He won't do tricks while he's busy (flying to an app, on a reminder card, falling…).
+
+He also shows off on his own: about every 15 minutes (`trick_minutes`, 0 = off) he does a random trick.
+His lines show in the bubble without being spoken. He only does this while he's just hanging around: not while the chat is open,
+music or a movie is playing, a reminder is up, or you've been away from the PC for 5+ minutes. **Muted** stops it too.
+
+## Opening apps (rocket boots)
+To ask Bolt to open an app, use any of these:
+- Say "open spotify", "launch chrome" or "can you open notepad" in the chat.
+- Type `/open discord`.
+- Right-click Bolt and choose **Open an app…**.
+
+He fires up his rocket boots and flies to the Start button, where his own app menu pops
+open. He hovers beside it and checks a few apps with a magnifying glass, then types your
+search letter by letter. Finally he flies onto the right tile and presses it to launch the
+app. If the app isn't installed, the menu shakes and he complains.
+
+Apps come from the Windows Start menu (`Get-StartApps`), so Store apps and Steam games
+are included. Short names work too ("calc", "vs code", "explorer"); edit `ALIASES` in `apps.py` to add more.
+Grabbing him mid-flight cancels the mission.
+
+## Hopping between monitors
+If you have more than one monitor, Bolt moves to a random other screen every ~12 minutes
+(`screen_hop_minutes`, 0 = off). He travels one of three ways, picked at random:
+- **Fly:** he rockets up and across, then lands softly.
+- **Jump:** he crouches, then makes one giant leap across to the other screen.
+- **Portal:** a swirling portal opens beside him, he walks in and gets sucked through, and he
+  steps out of a second portal on the other screen.
+
+To send him yourself, type `/hop` or `/hop portal`, or right-click him and choose **Hop to another screen**.
+Grabbing him mid-trip cancels it.
+
+## Music and movies
+Bolt watches the Windows media controls (Spotify, browsers, Movies & TV, and so on) through `media_watch.ps1`.
+- **Music playing:** he dances, cycling through bouncing, a robot dance, spins and hops while music notes float up.
+- **Movie playing on his screen:** he sits down with a popcorn bucket full of bolts and munches through it.
+  If the movie is on a different monitor, he just carries on as normal.
+
+Something counts as a movie when its window is fullscreen, its title looks like a film or
+episode ("(2003)", "S01E04", Netflix, Jellyfin...), or it's a video player like VLC or mpv.
+Everything else that's playing counts as music.
+He stays quiet while you're listening or watching: his comments show in bubbles only, with no voice.
+To turn this off, set `react_to_media` to false.
+
+## Windows notifications
+Bolt passes on your Windows notifications (Discord, Outlook, Teams, browsers, anything that shows a toast).
+He hops and flashes his antenna, shows "📨 App: title" plus the message in his bubble (or in the chat if it's open),
+and reads it out loud. He stays quiet while he's muted or while music or a movie is playing.
+The normal Windows pop-up still appears too.
+
+- To toggle it, right-click Bolt and choose **Pass on Windows notifications**, or type `/notify on` / `/notify off`.
+- To pick which apps to ignore, right-click Bolt and choose **Ignore notifications from…**, or type `/notify ignore`.
+  You get a checklist of your apps, with the ones that have sent notifications at the top, plus a search box.
+  Tick the apps to ignore and click **Save**.
+- You can also type it: `/notify ignore nvidia`, and `/notify unignore nvidia` to undo. The list is saved as `notify_ignore`.
+- Type `/notifications` to see the last 10.
+- To read titles only, set `notify_read_body` to false. To skip the voice for notifications, set `notify_speak` to false.
+
+It works by reading Windows' own notification list (`wpndatabase.db`) read-only, so it needs no extra permissions.
+Notifications from apps whose Windows notifications are turned off won't show up.
+
+## Skills
+Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-click → **Skills…** to turn them on or off and see examples.
+
+| skill | try saying |
+|---|---|
+| Weather | "what's the weather", "weather in Chicago", "will it rain tomorrow" (remembers your city; °F by default) |
+| Timers & stopwatch | "set a timer for 10 minutes", "pizza timer 12 minutes", "how long is left on my timer", "start the stopwatch" |
+| Calculator & conversions | "what's 15% of 80", "12 times 7", "convert 5 miles to km", "72 f to c", "3 cups in ml" |
+| PC status | "how's my pc doing", "what's using my cpu", "disk space", "uptime", "what's my ip address" |
+| Music & volume | "pause the music", "next song", "turn it up", "mute", "set the volume to 30" |
+| Lists & notes | "add milk and eggs to my shopping list", "what's on my shopping list", "take a note: call the plumber" |
+| Web search | "search for cheap flights", "youtube lofi beats", "look up Nikola Tesla on wikipedia" |
+| Time & date | "what time is it", "what's the date", "how many days until christmas" |
+| Games of chance | "flip a coin", "roll a d20", "pick a number between 1 and 50", "magic 8 ball…", "rock paper scissors" |
+| PC actions | "lock my pc", "take a screenshot", "open task manager", "open my downloads" |
+
+Timers pop up like reminders (Bolt flies to the card) and survive restarts. Lists and notes are saved in `skills/data/lists.json`.
+Anything no skill handles goes to the chat AI as usual.
+
+**Make your own:** each skill is one small Python file in the `skills` folder. Copy `skills/_example_skill.py`
+to a new name (no leading `_`), set `NAME`, `EXAMPLES`, a `PATTERN` regex for when it should run, and a
+`run(text, match, ctx)` that returns what Bolt should say (or `None` to let the AI answer). Then click **Reload** in the
+Skills window. The template explains `ctx`: settings, asking the AI, making Bolt do tricks, and so on.
+
+## Home Assistant
+Right-click Bolt → **Connections (Home Assistant, email)…** → *Home Assistant* tab:
+1. Tick **Connect to Home Assistant**, then enter its URL (e.g. `http://192.168.2.x:8123`).
+2. In Home Assistant, click your profile → **Security** → **Long-lived access tokens** → **Create token**, and paste it in.
+3. Click **Test connection**, then **Save**.
+
+Then just say or type it:
+- "turn off the living room lights", "turn the coffee maker on", "toggle the fan", "turn off all the lights"
+- "set the bedroom light to 30%", "set the thermostat to 70", "dim the kitchen light"
+- "lock the front door", "open the blinds", "activate movie time" (scenes and scripts)
+- "what's the temperature outside", "is the garage door open", "what's the thermostat at"
+- `/ha <anything>` forces it to go to Home Assistant.
+
+Devices are matched by their names in Home Assistant, and close is good enough. Anything that doesn't match a device goes to
+the normal chat / app opener, so "open spotify" still opens Spotify.
+For safety, **unlocking doors and opening garage doors/gates is blocked** unless you tick *Allow unlocking doors* in the
+same window.
+
+**Make Bolt talk from Home Assistant:** in an automation, add the action *Event: fire* with event type `bolt_say` and
+data `text: The washer is done!` (add `ai: true` to let him say it in his own words). He hops and announces it.
+
+## Email
+Same window, *Email* tab. Pick your provider, then enter your address and an **app password**
+(Gmail: myaccount.google.com/apppasswords; Yahoo, iCloud and AOL have the same thing in their security settings). Click **Test login**, then **Save**.
+- He checks every 5 minutes (adjustable) and announces new mail: "📧 New email from Mom: Dinner Sunday?" Mail you've
+  already read on your phone isn't announced, and the first check never reads out your whole inbox.
+- Ask "check my email", "any new emails?" or `/email` for the unread count and the latest senders.
+- He only reads: nothing is marked as read, moved or deleted.
+- Outlook.com / Hotmail accounts usually refuse password logins over IMAP (Microsoft requires OAuth), so those may not work.
+
+The Home Assistant token and the email password are stored in **Windows Credential Manager**
+(entries named `TaskbarBot:…`), not in `config.json`.
+
+## Bot friends (send files between PCs)
+
+Bolts on other computers can be friends and hand each other files.
+
+- **Make friends:** right-click → **Bot friends…**. Bots on your network show up under *Bots nearby*; pick one and click **Be friends**. For a PC on another network (like Tailscale), type its address under *Add by address*. Both screens show the same 6-digit code. Only accept if they match.
+- **Right-click a file → Send with Bolt** (on Windows 11 it's under *Show more options*). Your bot flies over to the file, scans it with his laser and tells you what it is, then asks which friend it's for. He carries the parcel up into a portal above the network icon. Once it's delivered he drops back out empty-handed. If your friend says no, or doesn't answer within 2 minutes, he comes back still holding it. You can turn the right-click entry off in Bot friends….
+- **Send:** drag files onto your bot, use **Send files to a friend…**, or say "send a file to Sparky" (`/send sparky`). He grabs the parcel, flies to the network icon, a portal opens above it, and once your friend says yes he flies up into the portal with the parcel and drops back out empty-handed.
+- **Receive:** a portal swirls open above the network icon and your friend's bot drops out of it, holding the parcel. Your bot flies over to meet it, and you get an Accept / Decline card. Then the parcel gets handed over and the visitor flies back up into the portal. Files land in `Downloads\Bolt Inbox\<friend>`, with **Open** and **Show in folder** buttons.
+- **Their bot looks like their bot:** every delivery and message carries the sender's current buddy and portal theme. If your friend switches from the robot to an axolotl, or from Tech to Enchanted forest, their next visit drops out of *their* kind of portal looking like their *current* buddy, not the one they had when you paired.
+- **Nicknames:** in Bot friends…, pick a friend and click **Nickname…** (for example "Mom's laptop"). The nickname shows everywhere: the friends list, delivery cards, and who a message is from.
+- **Messages (DMs):** click **Message…** or double-click a friend to open a chat. Or just tell your bot, by typing or with "Hey Bolt": "tell Lotl I'm on my way", "let Lotl know dinner's ready", "ask Lotl what's for dinner", "send Lotl a message saying love you", "say hi to Lotl", "message sam: pizza?", `/dm sam see you soon`. Your bot waves the letter off and it flies up into a portal above the network icon. Incoming letters drop out of a portal from the sender's world: a fairy ring for animals, a tech gate for robots. If it doesn't know the name, it says so and lists your bot friends. Incoming messages then pop up in a bubble with a ding (read out loud if talking is on), and Bot friends… shows how many are unread. History is kept locally in `dm_history.json`.
+- **Auto-accept:** tick it per friend in Bot friends…. Programs and scripts (`.exe`, `.bat`, `.ps1`, `.js`, …) always ask anyway. Anything you receive is marked as downloaded from the internet, so Windows still warns before running it.
+- **Safety:** only friends can send you files. Everything is end-to-end encrypted (X25519 + AES-GCM), and replayed or tampered messages get dropped. The limit is 4 GB per delivery (`link_max_gb`).
+- **Over a VPN:** once you're friends, it doesn't matter where you are. Bots tell each other all their addresses (home network, Wi-Fi, Tailscale/VPN). When sending, your bot tries them all and uses the first one that answers, so a friend you paired at home still works when you're away on Tailscale. Their dot shows online over the VPN too.
+- **Firewall:** the first time, Windows asks whether to let Python talk on the network. Allow it on **private** networks. Ports: UDP 5006 to find nearby bots, TCP 5007 for transfers.
+- Turn the whole thing off with `"link_enabled": false`.
+
+## Bolt on your phone (Android)
+`Bolt.apk` (in this folder) puts Bolt on your Android phone. He lives **inside the app** (on a little stage at the top of
+the screen) and in your **notification bar**, where his icon shows your next reminder with quick Chat/Talk buttons.
+If you want him roaming over your other apps too, tick **Also let Bolt roam on my screen** in the app (off by default).
+- **Install:** copy `Bolt.apk` to the phone and open it (allow "install unknown apps" when asked), or with USB debugging: `adb install -r Bolt.apk`.
+- **Copy your PC setup:** on the PC, right-click Bolt → **Share setup to phone (QR)…**. In the phone app, tap **Scan setup from PC**.
+  This copies his name, look (robot or animal), personality, AI server/model, voice (male/female, pitch, speed and the robot effect)
+  and (optionally) your reminders. The phone uses Google's voices, so it sounds close to the PC but not identical.
+  It never copies API keys, the Home Assistant token or the email password.
+- **On the phone:**
+  - **Tap him** to chat (type, or the 🎙 button). Replies show in his bubble and are spoken.
+  - **Long-press** for tricks and the menu.
+  - **Drag and drop** him: he crashes, or catches himself with the rocket boots.
+- **Robot or animal:** under **3. Look**, pick a **Buddy**: the robot, an axolotl, a bunny or a frog, each in the PC's colors.
+  Animals look and act like they do on the PC: tiny fairy wings and a sparkle trail instead of rocket boots, a magic wand, their own lines when dropped or caught, a plain voice, and the AI knows what kind of animal it is.
+- **Theme:** *Match buddy* (default: robot → Tech, animals → Enchanted forest), *Tech* or *Enchanted forest*, like the PC.
+  Tech is navy panels with circuit traces and blinking LEDs over a starry stage. The forest is mossy green panels with leafy corners, a dusky stage with pines, mushrooms and drifting fireflies, a parchment speech bubble and a fairy-ring portal. It applies to every screen (Friends, Messages, Chat, the menu and pop-ups).
+- **Reminders:** say "remind me every day at 9am to take my meds" the same way as on the PC. It pops up as a notification with **Snooze** and **Done** buttons, even when the app is closed.
+  If the app is open, Bolt waves and shows it in his bubble. (In roaming mode he also flies onto a reminder card.)
+- **Chat needs your Ollama server**, so the phone has to be on the same Wi-Fi (`ollama_url`, e.g. `http://192.168.2.5:11434`).
+- **Bot friends (files to and from the phone):** tap **👥 Friends** in the app.
+  - **Pair:** your PC's Bolt shows up under *Bots nearby*. Tap **Be friends**, then accept on the PC. Both screens show the same 6-digit code; only accept if they match.
+  - **Network:** pair on the same Wi-Fi, or put both on Tailscale and use **Add by IP** (the Friends screen shows the phone's addresses so you can type them into the PC's *Add by address*).
+    Once paired, the phone and PC swap all their addresses (Wi-Fi and Tailscale/VPN). Sending tries each one and uses whichever answers, so files still go through when you're away from home on Tailscale.
+  - **Send from the phone:** use **Send files** on a friend, or **Share → Bolt** from any app (Photos, Files, …).
+  - **Receive:** you get an Accept / Decline pop-up (or notification). Files land in `Downloads/Bolt Inbox/<friend>/`. Tap the notification to open them.
+  - **Auto-accept:** tick it per friend. Risky types like `.apk` always ask anyway.
+  - **Messages:** tap a friend (or **💬 Message**) to chat. Messages can be up to 1000 characters, with line breaks. Incoming ones pop up as a notification that opens the chat, and Bolt waves if the app is open. The list shows a "💬 N new" badge, and anything that didn't get through is marked "not delivered". The chat history stays on the phone.
+    Or just ask Bolt in **💬 Chat**, like on the PC: "tell Lotl I'm on my way", "hey bolt, can you let Lotl know dinner's ready, please", "ask Lotl what's for dinner", "send Lotl a message saying love you", "say hi to Lotl", "message sam: pizza?". Bolt replies "💬 Sent to Lotl: …". If he doesn't know the name, he says so and lists your bot friends. Ordinary requests like "tell me a joke" still go to the AI.
+    While the app is open, Bolt waves and a letter flies up from him into a portal. An incoming message drops out of a portal from the sender's world before its bubble shows: a parchment letter with a heart seal through a fairy ring from an animal, a white letter with a blue seal through a tech gate from a robot.
+  - **Nicknames:** **✏ Nickname** sets a name only you see (leave it blank to clear it). It's used everywhere that friend's name shows.
+  - **Bolt's animation:** while the app is open, a portal opens above Bolt and he flies up to hand off or catch the parcel. Otherwise the progress shows as a notification.
+    When a friend sends you something, *their* bot drops out of the portal, as it looks right now (robot or animal) and through their kind of portal (tech gate or fairy ring), hands the parcel down to Bolt, waves and goes back. Every file and message carries the sender's current look and theme, so this stays up to date when a friend switches buddies.
+  - **Security:** the phone's secret key is kept in the Android Keystore.
+- The source is in `android/`. To rebuild, set `JAVA_HOME` to Android Studio's `jbr` folder, then run `gradlew assembleDebug` inside `android/`.
+
+## Sending alerts from anything
+The bot listens on `http://127.0.0.1:5005/alert` (only this PC can reach it).
+
+```powershell
+.\send_alert.ps1 "Render finished"
+.\send_alert.ps1 "Disk D: is 95% full" -AI      # bot rephrases it in character
+curl.exe -X POST http://127.0.0.1:5005/alert -d "Build done"
+curl.exe "http://127.0.0.1:5005/alert?text=Hello"
+```
+JSON body: `{"text": "...", "ai": true}`.
+
+## Config (`config.json`, created on first run)
+| key | meaning |
+|---|---|
+| `provider` | `ollama`, `openai` (any OpenAI-compatible API) or `anthropic` |
+| `ollama_url` / `ollama_model` | default `http://192.168.2.5:11434`, `qwen2.5:3b` |
+| `openai_key` / `anthropic_key` | API keys (or use the `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` env vars) |
+| `name`, `personality` | who the bot is |
+| `conversation_minutes` | how often it starts a random conversation, `0` turns them off |
+| `creativity` | temperature for those (higher = weirder, ~1.3 gets unhinged) |
+| `conversation_model` | Ollama model for starters (`qwen2.5:7b` is funnier), `""` = use the chat model |
+| `ai_ouch_chance` | chance (0–1) the AI writes its reaction to a drop instead of a canned line |
+| `chatter_minutes` | random remarks every ~N minutes, `0` turns them off |
+| `scale`, `walk_speed` | size and speed of the robot |
+
+After you edit the file, choose **Reload config** from the menu.
