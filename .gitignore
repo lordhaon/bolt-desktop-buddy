@@ -1,6 +1,7 @@
 # your own data (settings, reminders, messages, inbox): never commit
 config.json
 reminders.json
+sync.json
 dm_history.json
 email_state.json
 selftest.txt

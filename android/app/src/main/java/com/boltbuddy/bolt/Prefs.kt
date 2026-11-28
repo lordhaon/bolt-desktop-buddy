@@ -6,7 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
-data class Reminder(var due: Long, val text: String, val repeat: String? = null)   // due in epoch ms
+data class Reminder(var due: Long, val text: String, val repeat: String? = null, val id: String = "")   // due in epoch ms
 
 /** All of Bolt's settings, plus reminders. The PC's "Share setup to phone" QR fills these in. */
 object Prefs {
@@ -29,6 +29,10 @@ object Prefs {
     var linkKeyEnc: String get() = str("link_key_enc", ""); set(v) = put("link_key_enc", v)   // private key, wrapped by Android Keystore
     var linkFriends: String get() = str("link_friends", "{}"); set(v) = put("link_friends", v)
     var linkEnabled: Boolean get() = sp.getBoolean("link_enabled", true); set(v) = put("link_enabled", v)
+
+    // ---- the shared bot (Sync): the friend he lives on ("" = not shared), and the shared state
+    var shareHome: String get() = str("share_home", ""); set(v) = put("share_home", v)
+    var syncState: String get() = str("sync_state", "{}"); set(v) = put("sync_state", v)
 
     var name: String get() = str("name", "Bolt"); set(v) = put("name", v)
     var personality: String
@@ -71,14 +75,14 @@ object Prefs {
         val a = JSONArray(str("reminders", "[]"))
         MutableList(a.length()) { i ->
             val o = a.getJSONObject(i)
-            Reminder(o.getLong("due"), o.getString("text"), o.optString("repeat").ifEmpty { null })
+            Reminder(o.getLong("due"), o.getString("text"), o.optString("repeat").ifEmpty { null }, o.optString("id"))
         }
     } catch (e: Exception) { mutableListOf() }
 
     fun saveReminders(list: List<Reminder>) {
         val a = JSONArray()
-        list.sortedBy { it.due }.forEach { r ->
-            a.put(JSONObject().put("due", r.due).put("text", r.text).apply { r.repeat?.let { put("repeat", it) } })
+        Sync.remindersSaved(list).sortedBy { it.due }.forEach { r ->
+            a.put(JSONObject().put("due", r.due).put("text", r.text).put("id", r.id).apply { r.repeat?.let { put("repeat", it) } })
         }
         put("reminders", a.toString())
     }

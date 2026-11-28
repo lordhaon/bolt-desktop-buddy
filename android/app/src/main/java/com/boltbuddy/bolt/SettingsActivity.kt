@@ -130,6 +130,7 @@ class SettingsActivity : Activity() {
             Prefs.look = currentLook()
             Prefs.theme = Theme.CHOICES.keys.toList()[themeSpin.selectedItemPosition.coerceAtLeast(0)]
             Prefs.size = 2f + sizeBar.progress / 10f
+            Sync.kick()
             BoltService.instance?.reloadLook()
             BoltService.instance?.say("New look! How do I seem?", 4)
             refresh()

@@ -310,6 +310,13 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   This copies his name, look (robot or animal), personality, AI server/model, voice (male/female, pitch, speed and the robot effect)
   and (optionally) your reminders. The phone uses Google's voices, so it sounds close to the PC but not identical.
   It never copies API keys, the Home Assistant token or the email password.
+- **One bot on both (sharing):** the PC is his home, and the phone keeps in step with it: reminders, name, look, theme and personality.
+  - **Turn it on in both places:** on the PC, **Bot friends…** → pick your phone → **This is my own device**. On the phone, **Friends** → your PC → **This is my own PC**.
+  - The phone takes on the PC's bot to begin with, and the two reminder lists are combined. After that the latest change wins, and a deleted reminder stays deleted.
+  - It syncs about every 20 seconds and right after a change on the phone, at home or over a VPN. Out of reach, each keeps its own copy and catches up later.
+  - A reminder goes off on both. Pressing **Done** on one doesn't close it on the other; **Snooze** adds it again on both.
+  - It goes over the encrypted bot link, and only to a device you've ticked. Keys, passwords, voice, chats and the pet game aren't shared.
+  - The code: `sync_core.py` (the rules, no Windows or Qt in it), `sharing.py`, and `Sync.kt` on the phone.
 - **Home screen:** his stage is a little pet game, the chat box is underneath, and everything you can set is behind the **⚙ gear**.
   - **Look after him:** 🍎 food, ⚡ energy and 💛 mood fade slowly (never to zero, and nothing bad happens). **Feed** him, throw the **Ball**, let him **Nap**, or tap him for a pat. Tap the stage to call him over.
   - **Games:** *Star Catch* (drag to steer, catch stars, dodge zaps) and *Copy Me* (repeat his moves).

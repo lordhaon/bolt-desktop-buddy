@@ -11,6 +11,7 @@ Protocol (plain enough for the phone app to implement too):
       POST /offer           sealed {ts, n, files:[{name,size}]}            -> waits for accept / decline
       POST /upload/<token>/<i>   body = frames: [4-byte big-endian length][12-byte nonce + AES-GCM ciphertext]
       POST /hello           sealed {ts, n, text}       (a direct message between friends, up to 1000 characters)
+      POST /sync            sealed {ts, n, rev, state?}  -> {ok, rev, state?}   only for your own devices (sync_core.py)
     Every sealed request may also carry "addrs": the sender's own IPv4 addresses (LAN, Tailscale/VPN...). Friends
     remember them, so once paired you can still reach each other from another network over a VPN.
     "sealed" = 12-byte nonce + AES-GCM(key, json), header X-Bolt-Id: <sender id>, AAD = the request path.
@@ -151,6 +152,7 @@ class BotLink(QObject):
     hello = Signal(str, str)             # friend name, text
     message = Signal(str, str, str)      # friend id, friend's display name (nickname if set), text
     friends_changed = Signal()
+    sync_request = Signal(dict)          # one of your own devices: {token, fid, obj}; answer with decide(token, reply)
 
     def __init__(self, cfg, save_cfg, get_secret, set_secret, port=None, udp_port=None, inbox=None):
         super().__init__()
@@ -418,6 +420,8 @@ class BotLink(QObject):
             return h._reply(200, raw=self.seal(key, json.dumps({"ok": True}).encode(), path.encode()))
         if path == "/offer":
             return self._srv_offer(h, fid, key, obj)
+        if path == "/sync":
+            return self._srv_sync(h, fid, key, obj)
         h._reply(404, {"error": "unknown"})
 
     def _srv_pair(self, h):
@@ -451,6 +455,17 @@ class BotLink(QObject):
         if w:
             w["answer"] = answer
             w["event"].set()
+
+    def _srv_sync(self, h, fid, key, obj):
+        if not self.friends[fid].get("share"):
+            return h._reply(403, {"error": "sharing is off"})
+        token = secrets.token_hex(12)
+        self._waits[token] = {"event": threading.Event()}
+        self.sync_request.emit({"token": token, "fid": fid, "obj": obj})
+        reply = self._wait(token, 15) or {"error": "busy"}
+        if "error" in reply:
+            return h._reply(403 if reply["error"] == "sharing is off" else 400, reply)
+        h._reply(200, raw=self.seal(key, json.dumps(reply).encode(), b"/sync"))
 
     def _srv_offer(self, h, fid, key, obj):
         f = self.friends[fid]

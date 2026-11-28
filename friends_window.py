@@ -60,6 +60,11 @@ class FriendsWindow(QDialog):
         row.addWidget(self.rm_btn)
         lay.addLayout(row)
         lay.addWidget(self.auto)
+        self.share = QCheckBox(f"This is my own device: share {bot.cfg.get('name', 'Bolt')} with it")
+        self.share.setToolTip("Your reminders, and his name, look, theme and personality, stay the same on both.\n"
+                              "Turn it on there too. Passwords and keys are never shared.")
+        self.share.clicked.connect(self._share)
+        lay.addWidget(self.share)
 
         lay.addWidget(QLabel("Bots nearby", objectName="h"))
         self.nearby = QListWidget()
@@ -105,6 +110,7 @@ class FriendsWindow(QDialog):
             unread = self.bot.dm_unread.get(fid, 0)
             it = QListWidgetItem(f"{'🟢' if on else '⚪'}  {who}"
                                  f"{'  ·  auto-accept' if f.get('auto_accept') else ''}"
+                                 f"{'  ·  🔄 shares ' + self.link.name if f.get('share') else ''}"
                                  f"{f'  ·  💬 {unread} new' if unread else ''}")
             it.setData(Qt.UserRole, fid)
             self.friends.addItem(it)
@@ -128,18 +134,30 @@ class FriendsWindow(QDialog):
 
     def _sel(self, *a):
         fid = self._fid()
-        for w in (self.send_btn, self.hi_btn, self.nick_btn, self.auto, self.rm_btn):
+        for w in (self.send_btn, self.hi_btn, self.nick_btn, self.auto, self.share, self.rm_btn):
             w.setEnabled(bool(fid))
         if fid:
             self.auto.blockSignals(True)
             self.auto.setChecked(bool(self.link.friends[fid].get("auto_accept")))
             self.auto.blockSignals(False)
+            self.share.setChecked(bool(self.link.friends[fid].get("share")))
 
     def _auto(self, on):
         fid = self._fid()
         if fid:
             self.link.friends[fid]["auto_accept"] = bool(on)
             self.link.save_friends()
+
+    def _share(self, on):
+        fid = self._fid()
+        if not fid:
+            return
+        if on and QMessageBox.question(
+                self, "Share your bot", f"Share {self.link.name} with {self.link.display(fid)}?\n\n"
+                "Do this only for a device of your own: it will see and change your reminders and "
+                f"{self.link.name}'s name, look and personality.") != QMessageBox.Yes:
+            return self.share.setChecked(False)
+        self.bot.set_share(fid, on)
 
     def _nick(self):
         fid = self._fid()

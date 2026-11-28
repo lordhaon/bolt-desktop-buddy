@@ -219,6 +219,7 @@ class BoltService : Service() {
         main.postDelayed(updateRunnable, 15_000)
         linkUi = LinkUi(this).also { BotLink.listener = it }
         try { BotLink.start(this) } catch (_: Exception) {}
+        Sync.start()
         if (floating) main.postDelayed({ say(listOf("Hi! I'm ${Prefs.name}. Tap me to chat!", "${Prefs.name}, reporting for duty!",
             "Ooh, a new screen to explore!").random(), 5) }, 800)
     }
@@ -226,6 +227,7 @@ class BoltService : Service() {
     override fun onDestroy() {
         instance = null
         BotLink.listener = null
+        Sync.stop()
         BotLink.stop()
         main.removeCallbacksAndMessages(null)
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
@@ -1023,7 +1025,7 @@ class BoltService : Service() {
         val due = all.filter { it.due <= now }
         if (due.isEmpty()) return updateStatus()
         val keep = all.filter { it.due > now }.toMutableList()
-        due.forEach { r -> r.repeat?.let { keep.add(Reminder(Prefs.nextDue(r.due, it, now), r.text, it)) } }
+        due.forEach { r -> r.repeat?.let { keep.add(r.copy(due = Prefs.nextDue(r.due, it, now))) } }
         Prefs.saveReminders(keep)
         val items = due.map { r ->
             val late = now - r.due
@@ -1033,7 +1035,9 @@ class BoltService : Service() {
         updateStatus()
     }
 
-    private fun showReminder(items: List<Pair<String, String>>) {
+    fun remindersChanged() = updateStatus()
+
+    fun showReminder(items: List<Pair<String, String>>) {
         if (!floating) lastItems = lastItems + items.map { it.first }
         notifyReminder((if (floating) items.map { it.first } else lastItems).joinToString("\n"))
         Voice.say("Reminder! " + items.joinToString(". ") { it.first })

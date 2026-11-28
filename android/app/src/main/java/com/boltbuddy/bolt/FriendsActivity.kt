@@ -148,6 +148,12 @@ class FriendsActivity : Activity() {
                 text = "Auto-accept files from ${f.display} (risky types like .apk still ask)"; setTextColor(Theme.col("#cfd6e4"))
                 isChecked = f.autoAccept; setOnCheckedChangeListener { _, ch -> BotLink.setAutoAccept(f.id, ch) }
             })
+            c.addView(CheckBox(this).apply {
+                text = "This is my own PC: share its bot with this phone"; setTextColor(Theme.col("#cfd6e4"))
+                isChecked = Prefs.shareHome == f.id
+                setOnClickListener { if (isChecked) { isChecked = false; confirmShare(f) } else { Sync.setHome(""); refresh() } }
+            })
+            if (Prefs.shareHome == f.id && Sync.status.isNotEmpty()) c.addView(label(Sync.status, 13f, "#8f98a8"))
             list.addView(c)
         }
 
@@ -218,6 +224,15 @@ class FriendsActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Nickname for ${f.name}")
             .setMessage("Only you see this. Leave it blank to use their bot's name.").setView(box)
             .setPositiveButton("Save") { _, _ -> BotLink.setNick(f.id, e.text.toString()); refresh() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmShare(f: BotLink.Friend) {
+        AlertDialog.Builder(this).setTitle("Share ${f.display}'s bot?")
+            .setMessage("Only do this for your own PC. This phone takes on that bot's name, look, theme and personality, and your reminders " +
+                "are combined and stay the same on both.\n\nAlso turn sharing on over there: right-click him → Bot friends, pick this phone, " +
+                "and tick \"This is my own device\".")
+            .setPositiveButton("Share") { _, _ -> Sync.setHome(f.id); refresh() }
             .setNegativeButton("Cancel", null).show()
     }
 

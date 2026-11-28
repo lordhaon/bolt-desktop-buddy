@@ -53,6 +53,7 @@ from share_setup import ShareSetupDialog
 from secrets_store import set_secret
 import botlink
 from delivery import SEND_TO, DeliveryMixin
+from sharing import SharingMixin
 import animals as animallib
 import scout as scoutlib
 import robots as robotlib
@@ -66,6 +67,7 @@ from version import VERSION
 HERE = APP_DIR
 CONFIG_PATH = DATA_DIR / "config.json"
 REMINDERS_PATH = DATA_DIR / "reminders.json"
+SYNC_NAME = "sync.json"          # next to the reminders: what's shared with your other devices
 
 DEFAULT_CONFIG = {
     "name": "Bolt",
@@ -1106,7 +1108,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(DeliveryMixin, SharingMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1242,6 +1244,7 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
         self.server = start_alert_server(int(self.cfg["alert_port"]), self.bridge)
         self.link = botlink.BotLink(self.cfg, save_config, get_secret, set_secret)
         self.init_delivery(self.link, draw_robot, full_look, PAD_BOT)
+        self.init_sharing(self.link, REMINDERS_PATH.with_name(SYNC_NAME), full_look)
         self.bridge.send_files.connect(self.on_explorer_files)
         QTimer.singleShot(2000, self.apply_explorer_menu)
         if self.cfg.get("link_enabled", True):
@@ -3126,14 +3129,17 @@ class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
 
     # ---------------------------------------------------------------- reminders
     def load_reminders(self):
+        self._reminders_ok = True
         try:
             return json.loads(REMINDERS_PATH.read_text(encoding="utf-8"))
         except Exception:
+            self._reminders_ok = False
             return []
 
     def save_reminders(self):
         """Write atomically so a crash or restart mid-write can never wipe the list."""
         try:
+            self.stamp_shared()
             tmp = REMINDERS_PATH.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.reminders, indent=2), encoding="utf-8")
             os.replace(tmp, REMINDERS_PATH)

@@ -675,6 +675,9 @@ object BotLink {
 
     fun sayHello(fid: String, text: String = "Hi!") = call(fid, "/hello", JSONObject().put("text", text), 10)
 
+    /** Blocking. Compare notes with the bot on your own PC (see Sync). */
+    fun sync(fid: String, req: JSONObject) = call(fid, "/sync", req, 25)
+
     /** Blocking. Reports progress through listener.onSendStatus(job, fid, state, fraction, message). */
     fun sendFiles(fid: String, items: List<SendItem>, job: String) {
         val l = listener

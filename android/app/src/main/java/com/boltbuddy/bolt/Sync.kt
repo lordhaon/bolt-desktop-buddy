@@ -1,0 +1,250 @@
+package com.boltbuddy.bolt
+
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
+import java.util.UUID
+
+/** One shared bot on several devices: the merging rules, the same as the PC's sync_core.py (see there). Times in epoch ms. */
+object SyncCore {
+    val PROFILE = listOf("name", "look", "personality", "theme")
+    private const val KEEP_FINISHED = 180L * 86_400_000
+    private const val JUST_DUE_BEFORE = 120_000L
+    private const val JUST_DUE_AFTER = 600_000L
+    private val ID = Regex("[0-9a-z]{4,40}")
+    private val REPEAT = Regex("daily|weekdays|weekly:[0-6]")
+
+    /** A reminder: live (x < 0), or finished at x (f = it went off, rather than being deleted). */
+    data class Rem(val d: Long, val t: String, val r: String, val x: Long = -1, val f: Boolean = false) {
+        val live get() = x < 0
+    }
+    /** A setting (a look is a map, the rest are strings) and when it was changed. */
+    data class Val(val v: Any, val u: Long)
+    data class State(val rem: Map<String, Rem> = emptyMap(), val prof: Map<String, Val> = emptyMap())
+
+    fun newId() = UUID.randomUUID().toString().replace("-", "").take(16)
+    private fun okMs(v: Long) = v in 0 until 100_000_000_000_000L
+
+    fun cleanValue(key: String, v: Any?): Any? = when (key) {
+        "look" -> when (v) {
+            is JSONObject -> v.keys().asSequence().take(10).associate { it.take(20) to v.optString(it).take(20) }
+            is Map<*, *> -> v.entries.take(10).associate { it.key.toString().take(20) to it.value.toString().take(20) }
+            else -> emptyMap()
+        }.ifEmpty { null }
+        "name" -> (v as? String)?.trim()?.replace(Regex("\\s+"), " ")?.take(40)?.ifEmpty { null }
+        "theme" -> (v as? String)?.trim()?.takeIf { it in listOf("auto", "tech", "forest") }
+        else -> (v as? String)?.trim()?.take(4000)
+    }
+
+    fun parse(o: JSONObject?): State {
+        val rem = LinkedHashMap<String, Rem>()
+        val prof = LinkedHashMap<String, Val>()
+        o?.optJSONObject("rem")?.let { a ->
+            for (k in a.keys()) {
+                val e = a.optJSONObject(k) ?: continue
+                if (!ID.matches(k)) continue
+                if (e.has("x")) {
+                    val x = e.optLong("x", -1)
+                    if (okMs(x)) rem[k] = Rem(0, "", "", x, e.optInt("f") == 1)
+                } else {
+                    val d = e.optLong("d", -1)
+                    val t = e.optString("t")
+                    if (okMs(d) && t.isNotBlank()) rem[k] = Rem(d, t.take(500), e.optString("r").takeIf { REPEAT.matches(it) } ?: "")
+                }
+            }
+        }
+        o?.optJSONObject("prof")?.let { a ->
+            for (k in PROFILE) {
+                val e = a.optJSONObject(k) ?: continue
+                val v = cleanValue(k, e.opt("v")) ?: continue
+                val u = e.optLong("u", -1)
+                if (okMs(u)) prof[k] = Val(v, u)
+            }
+        }
+        return State(rem, prof)
+    }
+
+    fun json(s: State) = JSONObject().apply {
+        put("rem", JSONObject().apply {
+            s.rem.forEach { (k, e) ->
+                put(k, if (e.live) JSONObject().put("d", e.d).put("t", e.t).put("r", e.r)
+                       else JSONObject().put("x", e.x).put("f", if (e.f) 1 else 0))
+            }
+        })
+        put("prof", JSONObject().apply {
+            s.prof.forEach { (k, e) -> put(k, JSONObject().put("v", (e.v as? Map<*, *>)?.let { JSONObject(it) } ?: e.v).put("u", e.u)) }
+        })
+    }
+
+    /** Give every reminder an id of its own. */
+    fun withIds(list: List<Reminder>, s: State = State()): List<Reminder> {
+        val seen = HashSet<String>()
+        return list.map { r ->
+            val ok = ID.matches(r.id) && r.id !in seen && s.rem[r.id]?.live != false
+            (if (ok) r else r.copy(id = newId())).also { seen.add(it.id) }
+        }
+    }
+
+    /** Record this phone's reminders (with ids). Ones that are gone are marked finished (went off, if they were due). */
+    fun stampReminders(s: State, list: List<Reminder>, now: Long): State {
+        val rem = LinkedHashMap(s.rem)
+        list.forEach { rem[it.id] = Rem(it.due, it.text.take(500), it.repeat ?: "") }
+        val here = list.map { it.id }.toSet()
+        for ((k, e) in s.rem) if (k !in here && e.live) rem[k] = Rem(0, "", "", now, e.d <= now)
+        rem.values.removeAll { !it.live && it.x < now - KEEP_FINISHED }
+        return s.copy(rem = rem)
+    }
+
+    /** Record this phone's settings. One never seen before gets time 0, so a phone that joins takes on the home's bot. */
+    fun stampProfile(s: State, values: Map<String, Any>, now: Long, normLook: (Map<String, String>) -> Map<String, String> = { it }): State {
+        val prof = LinkedHashMap(s.prof)
+        for (k in PROFILE) {
+            val v = cleanValue(k, values[k]) ?: continue
+            val old = prof[k]
+            if (old == null) prof[k] = Val(v, 0)
+            else if ((if (k == "look") normLook(lookOf(old.v)) else old.v) != v) prof[k] = Val(v, maxOf(now, old.u + 1))
+        }
+        return s.copy(prof = prof)
+    }
+
+    fun lookOf(v: Any): Map<String, String> = (v as Map<*, *>).entries.associate { it.key.toString() to it.value.toString() }
+
+    /** Returns the merged state, and reminders that just went off on the other device and should show here too. */
+    fun merge(mine: State, theirs: State, now: Long, theirsWin: Boolean): Pair<State, List<Rem>> {
+        val rem = LinkedHashMap(mine.rem)
+        val show = ArrayList<Rem>()
+        for ((k, t) in theirs.rem) {
+            val m = rem[k]
+            if (m == null) {
+                if (t.live || t.x >= now - KEEP_FINISHED) rem[k] = t
+            } else if (!m.live) {
+                if (!t.live) rem[k] = m.copy(x = maxOf(m.x, t.x), f = m.f || t.f)
+            } else if (!t.live || t.d > m.d) {
+                rem[k] = t
+                if ((t.live || t.f) && m.d in now - JUST_DUE_AFTER..now + JUST_DUE_BEFORE) show.add(m)
+            }
+        }
+        val prof = LinkedHashMap(mine.prof)
+        for ((k, t) in theirs.prof) {
+            val m = prof[k]
+            if (m == null || t.u > m.u || (theirsWin && t.u == m.u)) prof[k] = t
+        }
+        return State(rem, prof) to show
+    }
+
+    /** The reminder list this phone should have. */
+    fun toReminders(s: State) = s.rem.filterValues { it.live }
+        .map { (k, e) -> Reminder(e.d, e.t, e.r.ifEmpty { null }, k) }.sortedBy { it.due }
+}
+
+/** Keeps this phone's bot the same as the one on your PC (the "home"), through the bot link. Main thread, except the request. */
+object Sync {
+    private const val EVERY = 20_000L
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private var busy = false
+    private var again = false
+    private var rev = ""
+    private var sent: SyncCore.State? = null       // what the home last had from us
+    private var started = false
+    /** For the friends screen: what happened last. */
+    @Volatile var status = ""; private set
+
+    val on get() = Prefs.shareHome.isNotEmpty()
+
+    private var state: SyncCore.State
+        get() = SyncCore.parse(try { JSONObject(Prefs.syncState) } catch (_: Exception) { null })
+        set(v) { Prefs.syncState = SyncCore.json(v).toString() }
+
+    private val ticker = object : Runnable { override fun run() { sync(); main.postDelayed(this, EVERY) } }
+
+    fun start() { if (!started) { started = true; main.postDelayed(ticker, 4000) } }
+    fun stop() { started = false; main.removeCallbacks(ticker) }
+
+    /** Share the bot that lives on this friend (your PC), or "" to stop. Starts fresh: the PC's bot is taken on. */
+    fun setHome(fid: String) {
+        Prefs.shareHome = fid
+        Prefs.syncState = "{}"
+        rev = ""; sent = null; status = if (fid.isEmpty()) "" else "Connecting…"
+        if (on) { Prefs.saveReminders(Prefs.reminders()); sync() }
+    }
+
+    /** Called by Prefs.saveReminders with the list about to be saved: returns it with ids, and notes the changes. */
+    fun remindersSaved(list: List<Reminder>): List<Reminder> {
+        if (!on) return SyncCore.withIds(list)
+        val s = state
+        val out = SyncCore.withIds(list, s)
+        val next = SyncCore.stampReminders(s, out, System.currentTimeMillis())
+        if (next != s) { state = next; kick() }
+        return out
+    }
+
+    /** Something changed here: sync in a moment (a few changes together make one sync). */
+    fun kick() {
+        if (!on || !started) return
+        main.removeCallbacks(ticker); main.postDelayed(ticker, 700)
+    }
+
+    private fun mine(): Map<String, Any> = mapOf("name" to Prefs.name, "look" to Prefs.look, "theme" to Prefs.theme, "personality" to Prefs.personality)
+
+    private fun stamped(): SyncCore.State {
+        val s = state
+        val next = SyncCore.stampProfile(s, mine(), System.currentTimeMillis()) { Robot.fullLook(it) }
+        if (next != s) state = next
+        return next
+    }
+
+    fun sync() {
+        val home = Prefs.shareHome
+        if (home.isEmpty() || !BotLink.running) return
+        if (BotLink.friend(home) == null) return setHome("")      // unfriended
+        if (busy) { again = true; return }
+        if (Prefs.reminders().any { it.id.isEmpty() }) Prefs.saveReminders(Prefs.reminders())
+        val s = stamped()
+        busy = true
+        val req = JSONObject().put("rev", rev)
+        if (s != sent) req.put("state", SyncCore.json(s))
+        Thread({
+            val res = try { Result.success(BotLink.sync(home, req)) } catch (e: Exception) { Result.failure(e) }
+            main.post {
+                busy = false
+                if (home == Prefs.shareHome) res.onSuccess { got(it, s) }.onFailure { status = problem(it.message ?: "") }
+                if (again) { again = false; kick() }
+            }
+        }, "bolt-sync").start()
+    }
+
+    private fun problem(m: String) = when (m) {
+        "sharing is off" -> "⚠ Turn on sharing for this phone on the PC too (Bot friends)."
+        "unknown" -> "⚠ The PC's Bolt needs an update first."
+        "stale or replayed request" -> "⚠ The phone's and the PC's clocks are too far apart."
+        else -> "Can't reach the PC right now. I'll keep trying."
+    }
+
+    private fun got(o: JSONObject, asked: SyncCore.State) {
+        sent = asked
+        rev = o.optString("rev")
+        status = "✓ In step with the PC"
+        val theirs = o.optJSONObject("state") ?: return
+        val now = System.currentTimeMillis()
+        val (next, show) = SyncCore.merge(stamped(), SyncCore.parse(theirs), now, theirsWin = true)
+        sent = next.takeIf { it == SyncCore.parse(theirs) } ?: asked
+        state = next
+        val list = SyncCore.toReminders(next)
+        if (list != Prefs.reminders().sortedBy { it.due }) Prefs.saveReminders(list)
+        if (applyProfile(next)) BoltService.instance?.let { it.reloadLook(); it.say("Fresh from the PC! How do I look?", 4) }
+        if (show.isNotEmpty()) BoltService.instance?.showReminder(show.map { it.t to "" })
+        BoltService.instance?.remindersChanged()
+    }
+
+    private fun applyProfile(s: SyncCore.State): Boolean {
+        var changed = false
+        fun <T> set(old: T, new: T, put: (T) -> Unit) { if (old != new) { put(new); changed = true } }
+        for ((k, e) in s.prof) when (k) {
+            "name" -> set(Prefs.name, e.v as String) { Prefs.name = it }
+            "theme" -> set(Prefs.theme, e.v as String) { Prefs.theme = it }
+            "personality" -> if (Prefs.personality.trim() != e.v) Prefs.personality = e.v as String
+            "look" -> set(Prefs.look, Robot.fullLook(SyncCore.lookOf(e.v))) { Prefs.look = it }
+        }
+        return changed
+    }
+}
