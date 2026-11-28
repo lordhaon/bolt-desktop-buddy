@@ -2,6 +2,7 @@
 config.json
 reminders.json
 sync.json
+file_requests.json
 dm_history.json
 email_state.json
 selftest.txt

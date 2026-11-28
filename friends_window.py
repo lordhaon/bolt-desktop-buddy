@@ -65,6 +65,26 @@ class FriendsWindow(QDialog):
                               "Turn it on there too. Passwords and keys are never shared.")
         self.share.clicked.connect(self._share)
         lay.addWidget(self.share)
+        self.may = {}
+        for key, text, tip in (
+                ("skills", "Let it use my skills", "Lists, weather, timers, PC status... from your phone.\n"
+                                                   "Choose which in right-click → Skills…"),
+                ("files", "Allow file requests", "Ask from your phone: \"find the insurance PDF and send it to me\".\n"
+                                                 "Looks in Desktop, Documents, Downloads, Pictures and Videos only.\n"
+                                                 "It can find and send, never change or delete.")):
+            c = QCheckBox(text)
+            c.setToolTip(tip)
+            c.setStyleSheet("margin-left:18px")
+            c.clicked.connect(lambda on, k=key: self._set_may(k, on))
+            self.may[key] = c
+        row3 = QHBoxLayout()
+        row3.addWidget(self.may["skills"])
+        row3.addWidget(self.may["files"])
+        row3.addStretch(1)
+        self.sent_btn = QPushButton("Sent files…")
+        self.sent_btn.clicked.connect(self._sent)
+        row3.addWidget(self.sent_btn)
+        lay.addLayout(row3)
 
         lay.addWidget(QLabel("Bots nearby", objectName="h"))
         self.nearby = QListWidget()
@@ -141,6 +161,10 @@ class FriendsWindow(QDialog):
             self.auto.setChecked(bool(self.link.friends[fid].get("auto_accept")))
             self.auto.blockSignals(False)
             self.share.setChecked(bool(self.link.friends[fid].get("share")))
+        f = self.link.friends.get(fid) or {}
+        for k, c in self.may.items():
+            c.setEnabled(bool(f.get("share")))
+            c.setChecked(bool(f.get("share") and f.get(k)))
 
     def _auto(self, on):
         fid = self._fid()
@@ -158,6 +182,23 @@ class FriendsWindow(QDialog):
                 f"{self.link.name}'s name, look and personality.") != QMessageBox.Yes:
             return self.share.setChecked(False)
         self.bot.set_share(fid, on)
+
+    def _set_may(self, key, on):
+        fid = self._fid()
+        if not fid:
+            return
+        if on and key == "files" and QMessageBox.question(
+                self, "File requests", f"Let {self.link.display(fid)} find files on this PC and take a copy?\n\n"
+                "It can look in:\n" + "\n".join(self.bot.request_folders().values()) + "\n\n"
+                "Anyone holding that phone unlocked could ask, so the phone wants your fingerprint or PIN for private-looking files. "
+                "Password files, keys and hidden files are never offered.") != QMessageBox.Yes:
+            return self.may[key].setChecked(False)
+        self.bot.set_may(fid, key, on)
+
+    def _sent(self):
+        rows = [f"{time.strftime('%b %d, %I:%M %p', time.localtime(r['t']))}  ·  {r['to']}\n{r['path']}"
+                f"{'' if r.get('ok') else '  (did not get through)'}" for r in reversed(self.bot.request_log()[-15:])]
+        QMessageBox.information(self, "Sent files", "\n\n".join(rows) or "No files have been asked for yet.")
 
     def _nick(self):
         fid = self._fid()

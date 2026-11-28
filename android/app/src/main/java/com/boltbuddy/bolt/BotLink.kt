@@ -678,6 +678,56 @@ object BotLink {
     /** Blocking. Compare notes with the bot on your own PC (see Sync). */
     fun sync(fid: String, req: JSONObject) = call(fid, "/sync", req, 25)
 
+    /** Blocking. Ask the bot on your own PC for something: a skill's answer, or files to pick from (the PC's asking.py). */
+    fun ask(fid: String, text: String) = call(fid, "/ask", JSONObject().put("text", text), 25)
+
+    /** Blocking. Get a file the PC found (one of ask()'s tokens) into Downloads/Bolt Inbox. Throws LinkError if it can't. */
+    fun fetch(fid: String, token: String, fileName: String, size: Long) {
+        val f = friend(fid) ?: throw LinkError("not a friend")
+        if (freeBytes() < size + (500L shl 20)) throw LinkError("There's not enough space on the phone.")
+        val key = keyFor(fid)
+        val (ip, port) = addr(fid)
+        val o = JSONObject().put("token", token).put("ts", System.currentTimeMillis() / 1000.0).put("n", LinkCrypto.randomHex(8))
+        val body = LinkCrypto.seal(key, o.toString().toByteArray(), "/fetch".toByteArray())
+        val c = open(ip, port, "/fetch", 60)
+        c.setRequestProperty("X-Bolt-Id", id)
+        c.setFixedLengthStreamingMode(body.size)
+        c.outputStream.use { it.write(body) }
+        if (c.responseCode != 200) finish(c)                       // throws with the PC's reason
+        val name = safeName(fileName)
+        val l = listener
+        l?.onOffer(Offer(token, fid, f.display, listOf(FileInfo(name, size)), size, emptyList(), true, null))
+        val (uri, out) = Inbox.create(app, safeName(f.name + if (f.host.isNotEmpty()) " (${f.host})" else ""), name)
+        try {
+            out.use { o2 -> DataInputStream(BufferedInputStream(c.inputStream, 65536)).use { readFrames(it, key, token, size, o2) { p -> l?.onProgress(token, p) } } }
+            Inbox.publish(app, uri)
+        } catch (e: Exception) {
+            Inbox.discard(app, uri)
+            l?.onReceiveFailed(token, "It was cut off. Ask for it again.")
+            throw LinkError("That got cut off. Ask for it again.")
+        } finally { c.disconnect() }
+        l?.onReceived(Received(token, fid, f.display, listOf(uri), listOf(name)))
+    }
+
+    /** The sealed frames of a fetched file. Anything missing, extra, reordered or tampered with throws. */
+    fun readFrames(ins: DataInputStream, key: ByteArray, token: String, size: Long, out: OutputStream, progress: (Float) -> Unit = {}) {
+        val count = maxOf(1L, (size + CHUNK - 1) / CHUNK)
+        var got = 0L
+        var last = 0L
+        for (n in 0 until count) {
+            val ln = ins.readInt()
+            if (ln < 28 || ln > CHUNK + 64) throw LinkError("bad frame")
+            val frame = ByteArray(ln); ins.readFully(frame)
+            val data = LinkCrypto.open(key, frame, "fetch|$token|$n|${if (n == count - 1) 1 else 0}".toByteArray())
+            got += data.size
+            if (got > size) throw LinkError("more data than expected")
+            out.write(data)
+            val now = System.currentTimeMillis()
+            if (now - last > 300) { last = now; progress(minOf(1f, got.toFloat() / maxOf(1L, size))) }
+        }
+        if (got != size) throw LinkError("file was cut short")
+    }
+
     /** Blocking. Reports progress through listener.onSendStatus(job, fid, state, fraction, message). */
     fun sendFiles(fid: String, items: List<SendItem>, job: String) {
         val l = listener

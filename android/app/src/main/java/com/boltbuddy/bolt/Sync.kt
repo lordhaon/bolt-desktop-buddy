@@ -213,7 +213,7 @@ object Sync {
         }, "bolt-sync").start()
     }
 
-    private fun problem(m: String) = when (m) {
+    fun problem(m: String) = when (m) {
         "sharing is off" -> "⚠ Turn on sharing for this phone on the PC too (Bot friends)."
         "unknown" -> "⚠ The PC's Bolt needs an update first."
         "stale or replayed request" -> "⚠ The phone's and the PC's clocks are too far apart."

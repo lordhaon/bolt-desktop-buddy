@@ -8,6 +8,8 @@ Protocol (plain enough for the phone app to implement too):
       POST /hi              plain -> {id, name, host, pub, port}   (public info, so the asker can show the code)
       POST /pair            plain JSON {id, name, host, pub, look, port}  -> waits for the user's OK on this side
                             Both sides show a 6-digit code derived from both public keys (compare them!).
+      POST /ask             sealed {ts, n, text}  -> {handled, say?, files?}    only for your own devices (asking.py)
+      POST /fetch           sealed {ts, n, token} -> the file it found, as frames with AAD "fetch|token|n|final"
       POST /offer           sealed {ts, n, files:[{name,size}]}            -> waits for accept / decline
       POST /upload/<token>/<i>   body = frames: [4-byte big-endian length][12-byte nonce + AES-GCM ciphertext]
       POST /hello           sealed {ts, n, text}       (a direct message between friends, up to 1000 characters)
@@ -152,6 +154,7 @@ class BotLink(QObject):
     hello = Signal(str, str)             # friend name, text
     message = Signal(str, str, str)      # friend id, friend's display name (nickname if set), text
     friends_changed = Signal()
+    fetched = Signal(dict)               # one of your own devices got a file: {fid, path, size, ok}
     sync_request = Signal(dict)          # one of your own devices: {token, fid, obj}; answer with decide(token, reply)
 
     def __init__(self, cfg, save_cfg, get_secret, set_secret, port=None, udp_port=None, inbox=None):
@@ -182,6 +185,7 @@ class BotLink(QObject):
         self._stop = threading.Event()
         self._pair_busy = False
         self.server = None
+        self.ask_handler = self.fetch_handler = None      # set by asking.py
 
     # ------------------------------------------------------------ identity / friends
     @property
@@ -422,6 +426,12 @@ class BotLink(QObject):
             return self._srv_offer(h, fid, key, obj)
         if path == "/sync":
             return self._srv_sync(h, fid, key, obj)
+        if path == "/ask" and self.ask_handler:
+            if not f.get("share"):
+                return h._reply(403, {"error": "sharing is off"})
+            return h._reply(200, raw=self.seal(key, json.dumps(self.ask_handler(fid, obj)).encode(), b"/ask"))
+        if path == "/fetch" and self.fetch_handler:
+            return self._srv_fetch(h, fid, key, obj)
         h._reply(404, {"error": "unknown"})
 
     def _srv_pair(self, h):
@@ -466,6 +476,36 @@ class BotLink(QObject):
         if "error" in reply:
             return h._reply(403 if reply["error"] == "sharing is off" else 400, reply)
         h._reply(200, raw=self.seal(key, json.dumps(reply).encode(), b"/sync"))
+
+    def _srv_fetch(self, h, fid, key, obj):
+        got = self.fetch_handler(fid, obj.get("token"))
+        if isinstance(got, str):
+            return h._reply(403, {"error": got})
+        path, fh, size = got
+        token, ok = str(obj["token"]), False
+        try:
+            with fh:
+                nchunks = max(1, -(-size // CHUNK))
+                h.send_response(200)
+                h.send_header("Content-Length", str(size + nchunks * (4 + 12 + 16)))
+                h.send_header("Content-Type", "application/octet-stream")
+                h.send_header("Connection", "close")
+                h.end_headers()
+                left = size
+                for n in range(nchunks):
+                    data = fh.read(min(CHUNK, left))
+                    if len(data) != min(CHUNK, left):
+                        raise LinkError("the file changed while sending")
+                    left -= len(data)
+                    frame = self.seal(key, data, f"fetch|{token}|{n}|{int(n == nchunks - 1)}".encode())
+                    h.wfile.write(struct.pack(">I", len(frame)) + frame)
+                h.wfile.flush()
+                ok = True
+        except (OSError, LinkError) as e:             # too late for an error reply: the cut-short body says it
+            print("file request failed:", e)
+        finally:
+            h.close_connection = True
+            self.fetched.emit({"fid": fid, "path": path, "size": size, "ok": ok})
 
     def _srv_offer(self, h, fid, key, obj):
         f = self.friends[fid]

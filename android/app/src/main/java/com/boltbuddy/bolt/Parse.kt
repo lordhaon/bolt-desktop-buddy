@@ -4,6 +4,15 @@ import java.util.Calendar
 
 /** Port of the PC's reminders.py + tricks.py phrase parsing. */
 object Parse {
+    private val ASK_FRONT = Regex("^(?:(?:hey|ok|okay|hi)\\s+\\w+[,\\s]+)?(?:(?:please|can\\s+you|could\\s+you|would\\s+you|will\\s+you|go)\\s+)*" +
+        "(?:find|get|grab|fetch|locate|look\\s+for|search|dig\\s+up|pull\\s+up|send|share|bring)\\b", RegexOption.IGNORE_CASE)
+    private val ASK_FILE = Regex("\\b(?:files?|pdfs?|photos?|pictures?|pics?|images?|screenshots?|videos?|movies?|clips?|recording|songs?|mp3|documents?|docs?|" +
+        "word|spreadsheets?|excel|csv|powerpoint|presentation|slides|zip|archive|download(?:s|ed)?|to me|to my phone|my pc|my computer|the pc|send (?:it|that|them)|" +
+        "share (?:it|that|them))\\b|\\w\\.[a-z0-9]{2,5}\\b|\\s\\.[a-z0-9]{2,5}\\b", RegexOption.IGNORE_CASE)
+
+    /** Might this be about a file on the PC? Only a first guess: the PC decides (filefind.py). */
+    fun fileAsk(text: String) = ASK_FRONT.containsMatchIn(text.trim()) && ASK_FILE.containsMatchIn(text)
+
     sealed class Rem {
         data class Ok(val due: Long, val what: String, val repeat: String?) : Rem()
         object NoTime : Rem()

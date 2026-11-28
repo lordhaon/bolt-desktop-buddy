@@ -1,6 +1,8 @@
 package com.boltbuddy.bolt
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -22,6 +24,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
+import org.json.JSONObject
 import java.util.Locale
 
 /** The chat box: type or tap the mic. Used on the home screen and in the chat pop-up (from the notification or a roaming buddy). */
@@ -29,6 +32,9 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
     companion object {
         val log = SpannableStringBuilder()
         private const val REQ_SPEECH = 7
+        private const val REQ_UNLOCK = 8
+        /** Waiting for your fingerprint or PIN before this file is fetched: home, file, when. */
+        private var locked: Triple<String, JSONObject, Long>? = null
         /** He just asked "when?": what the reminder is about, and when he asked. */
         private var pending: Pair<String, Long>? = null
     }
@@ -106,6 +112,11 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
             val said = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
             handle(said, voice = true)
         }
+        if (req == REQ_UNLOCK) {
+            val (fid, f, at) = locked ?: return
+            locked = null
+            if (res == Activity.RESULT_OK && System.currentTimeMillis() - at < 300_000) fetch(fid, f) else note("Okay, I left it on the PC.")
+        }
     }
 
     private fun send() {
@@ -121,7 +132,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
         when {
             low == "/help" -> return note("Try: remind me in 20 minutes to check the oven · remind me every day at 9am to take my meds · " +
                 "what are my reminders · do a backflip · show off · tell Sam I'm on my way · message mom: dinner? · " +
-                "let Lotl know dinner's ready · ask Sam what's up · say hi to Sam · check for updates · /clear")
+                "let Lotl know dinner's ready · ask Sam what's up · say hi to Sam · find the insurance PDF and send it to me · check for updates · /clear")
             low == "/clear" -> { Ai.history.clear(); log.clear(); return note("Memory wiped. Who are you again?") }
             Regex("\\b(?:what are|list|show)\\b.*\\breminders?\\b|^/reminders$").containsMatchIn(low) -> return listReminders()
             Regex("^/?(?:forget|delete|cancel)\\s+(?:reminder\\s+)?(\\d+)$").find(low) != null -> {
@@ -139,6 +150,11 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
         }
         if (Regex("^/update$|\\b(?:check|look) for (?:an? )?updates?\\b|^(?:update yourself|are you up to date)\\W*$").containsMatchIn(low))
             return act.startActivity(Intent(act, UpdateActivity::class.java))
+        if (Sync.on && Parse.fileAsk(text)) return askPc(text, true) { rest(text) }
+        rest(text)
+    }
+
+    private fun rest(text: String) {
         // DMs by asking: "tell Sam I'm on my way", "say hi to Lotl" (before reminders and the AI)
         when (val d = Parse.dm(text, BotLink.friends(), Prefs.name)) {
             is Parse.Dm.Ok -> return sendDm(d.fid, d.text)
@@ -168,6 +184,76 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
             return
         }
         if (busy) return note("Hang on, I'm still thinking…")
+        // one of the PC's skills, if it can be reached right now
+        if (Sync.on && BotLink.isOnline(Prefs.shareHome)) askPc(text, false) { chat(text) } else chat(text)
+    }
+
+    /** Ask the bot on your PC. If it isn't something he does there, `otherwise`. */
+    private fun askPc(text: String, file: Boolean, otherwise: () -> Unit) {
+        if (busy) return note("Hang on, I'm still busy…")
+        busy = true
+        if (file) note("🔎 Asking the PC…")
+        val home = Prefs.shareHome
+        FriendsActivity.ensureServiceAsync(act) {
+            Thread {
+                val res = try { Result.success(BotLink.ask(home, text)) } catch (e: Exception) { Result.failure(e) }
+                act.runOnUiThread {
+                    busy = false
+                    val o = res.getOrNull()
+                    if (o == null && file) boltSays(Sync.problem(res.exceptionOrNull()?.message ?: "").removeSuffix(" I'll keep trying."), speak = false)
+                    else if (o == null || !o.optBoolean("handled")) otherwise()
+                    else {
+                        boltSays(o.optString("say"))
+                        val a = o.optJSONArray("files")
+                        if (a != null && a.length() > 0) pick(home, (0 until a.length()).map { a.getJSONObject(it) })
+                    }
+                }
+            }.start()
+        }
+    }
+
+    private fun pick(home: String, files: List<JSONObject>) {
+        if (act.isFinishing) return
+        val day = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+        val rows = files.map { f ->
+            (if (f.optBoolean("private")) "🔒 " else "") + f.optString("name") + "\n" + f.optString("folder") + "  ·  " +
+                LinkUi.size(f.optLong("size")) + "  ·  " + day.format(Date(f.optLong("when") * 1000)) +
+                if (f.optBoolean("too_big")) "  ·  too big to send" else ""
+        }
+        AlertDialog.Builder(act).setTitle("From your PC")
+            .setItems(rows.toTypedArray<CharSequence>()) { _, i ->
+                val f = files[i]
+                when {
+                    f.optBoolean("too_big") -> boltSays("That one's too big. I can carry 4 GB at most.")
+                    f.optBoolean("private") -> unlock(home, f)
+                    else -> fetch(home, f)
+                }
+            }
+            .setNegativeButton("None of these", null).show()
+    }
+
+    /** A private-looking file: make sure it's really you holding the phone. */
+    private fun unlock(home: String, f: JSONObject) {
+        @Suppress("DEPRECATION")
+        val i = (act.getSystemService(Activity.KEYGUARD_SERVICE) as KeyguardManager)
+            .createConfirmDeviceCredentialIntent("Is it you?", "\"${f.optString("name")}\" looks private.")
+            ?: return boltSays("That one looks private, and this phone has no screen lock. Set one first, then ask me again.")
+        locked = Triple(home, f, System.currentTimeMillis())
+        try { act.startActivityForResult(i, REQ_UNLOCK) } catch (_: Exception) { locked = null; note("I couldn't check it's you, so I left it on the PC.") }
+    }
+
+    private fun fetch(home: String, f: JSONObject) {
+        val name = f.optString("name")
+        note("📦 Getting $name…")
+        Thread {
+            val err = try { BotLink.fetch(home, f.optString("token"), name, f.optLong("size")); null } catch (e: LinkError) { e.message } catch (_: Exception) { "I lost the PC on the way." }
+            act.runOnUiThread {
+                if (err == null) boltSays("Got it! $name is in Downloads, in Bolt Inbox.") else boltSays("I couldn't get $name. ${err.replaceFirstChar { it.uppercase() }}")
+            }
+        }.start()
+    }
+
+    private fun chat(text: String) {
         busy = true
         add(Prefs.name, "…", "#7dffb0")
         streamStart = log.length - 2

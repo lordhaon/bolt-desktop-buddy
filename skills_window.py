@@ -2,7 +2,7 @@
 import os
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
                                QVBoxLayout)
 
 from skills import SKILLS_DIR
@@ -10,6 +10,7 @@ from skills import SKILLS_DIR
 STYLE = """
 QDialog { background:#1e222b; color:#e6e6e6; }
 QLabel { color:#cfd6e4; }
+QCheckBox { color:#e6e6e6; }
 QListWidget { background:#2a2f3a; color:#e6e6e6; border:1px solid #3d4452; border-radius:4px; padding:4px; }
 QListWidget::item { padding:6px 4px; border-bottom:1px solid #333a47; }
 QPushButton { background:#3a4150; color:#fff; border:none; border-radius:4px; padding:6px 12px; }
@@ -21,7 +22,7 @@ QPushButton#save { background:#2f7d4f; }
 class SkillsWindow(QDialog):
     saved = Signal(list)          # keys of disabled skills
 
-    def __init__(self, manager, disabled, parent=None):
+    def __init__(self, manager, disabled, parent=None, phone=None):
         super().__init__(parent)
         self.mgr = manager
         self.setWindowTitle("Skills")
@@ -35,7 +36,14 @@ class SkillsWindow(QDialog):
         self.list.setWordWrap(True)
         lay.addWidget(self.list, 1)
         self.disabled = set(disabled)
+        self.phone = set(phone or ())
+        self.phone_box = QCheckBox("📱 The picked skill also works from my phone")
+        self.phone_box.setToolTip("For a phone you've ticked \"Let it use my skills\" for in Bot friends.")
+        self.phone_box.clicked.connect(self._phone)
+        self.list.currentItemChanged.connect(lambda *_: self._picked())
+        lay.addWidget(self.phone_box)
         self.fill()
+        self._picked()
         row = QHBoxLayout()
         folder = QPushButton("Open skills folder")
         folder.clicked.connect(self._open_folder)
@@ -71,6 +79,18 @@ class SkillsWindow(QDialog):
             it.setForeground(Qt.red)
             it.setFlags(Qt.ItemIsEnabled)
             self.list.addItem(it)
+
+    def _key(self):
+        it = self.list.currentItem()
+        return it.data(Qt.UserRole) if it else None
+
+    def _picked(self):
+        self.phone_box.setEnabled(bool(self._key()))
+        self.phone_box.setChecked(self._key() in self.phone)
+
+    def _phone(self, on):
+        if self._key():
+            (self.phone.add if on else self.phone.discard)(self._key())
 
     def _collect(self):
         for i in range(self.list.count()):

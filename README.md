@@ -317,6 +317,13 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   - A reminder goes off on both. Pressing **Done** on one doesn't close it on the other; **Snooze** adds it again on both.
   - It goes over the encrypted bot link, and only to a device you've ticked. Keys, passwords, voice, chats and the pet game aren't shared.
   - The code: `sync_core.py` (the rules, no Windows or Qt in it), `sharing.py`, and `Sync.kt` on the phone.
+- **Ask your PC from the phone:** for a phone you share the bot with, tick either of these in **Bot friends…** on the PC (both start off):
+  - **Let it use my skills:** lists, weather, timers, PC status, calculator and so on, from the phone's chat box. Skills that act on the PC (lock, volume, opening things) are off for phones until you turn them on in **Skills…**.
+  - **Allow file requests:** "find the insurance PDF and send it to me", "send me the last thing I downloaded", "get my latest screenshot". You get up to five matches to pick from, and the one you tap lands in `Downloads/Bolt Inbox`.
+    It looks at names, types and dates (not inside files) in Desktop, Documents, Downloads, Pictures and Videos, or in the folders you list as `file_request_folders` in `config.json`.
+    It can only find and send. Hidden and system files, links out of those folders, password files, keys and Bolt's own data are never offered, and the limit is 4 GB.
+    Private-looking files ask for your fingerprint or PIN on the phone first. **Sent files…** on the PC lists what was handed over.
+  - The phone opens the connection, so it also works over a VPN that only goes one way. The code: `asking.py` and `filefind.py`.
 - **Home screen:** his stage is a little pet game, the chat box is underneath, and everything you can set is behind the **⚙ gear**.
   - **Look after him:** 🍎 food, ⚡ energy and 💛 mood fade slowly (never to zero, and nothing bad happens). **Feed** him, throw the **Ball**, let him **Nap**, or tap him for a pat. Tap the stage to call him over.
   - **Games:** *Star Catch* (drag to steer, catch stars, dodge zaps) and *Copy Me* (repeat his moves).

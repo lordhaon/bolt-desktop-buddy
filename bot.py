@@ -54,6 +54,7 @@ from secrets_store import set_secret
 import botlink
 from delivery import SEND_TO, DeliveryMixin
 from sharing import SharingMixin
+from asking import AskingMixin
 import animals as animallib
 import scout as scoutlib
 import robots as robotlib
@@ -1108,7 +1109,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(DeliveryMixin, SharingMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1245,6 +1246,7 @@ class Bot(DeliveryMixin, SharingMixin, TrickMixin, ScareMixin, QWidget):
         self.link = botlink.BotLink(self.cfg, save_config, get_secret, set_secret)
         self.init_delivery(self.link, draw_robot, full_look, PAD_BOT)
         self.init_sharing(self.link, REMINDERS_PATH.with_name(SYNC_NAME), full_look)
+        self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
         self.bridge.send_files.connect(self.on_explorer_files)
         QTimer.singleShot(2000, self.apply_explorer_menu)
         if self.cfg.get("link_enabled", True):
@@ -3051,7 +3053,7 @@ class Bot(DeliveryMixin, SharingMixin, TrickMixin, ScareMixin, QWidget):
     def open_skills(self):
         if self.skills_win and self.skills_win.isVisible():
             return self.skills_win.raise_()
-        self.skills_win = SkillsWindow(self.skill_mgr, self.cfg.get("skills_disabled") or [])
+        self.skills_win = SkillsWindow(self.skill_mgr, self.cfg.get("skills_disabled") or [], phone=self.phone_skills())
         themes.track(self.skills_win)
         self.skills_win.saved.connect(self.save_skills)
         self.skills_win.show()
@@ -3060,6 +3062,7 @@ class Bot(DeliveryMixin, SharingMixin, TrickMixin, ScareMixin, QWidget):
 
     def save_skills(self, disabled):
         self.cfg["skills_disabled"] = disabled
+        self.cfg["phone_skills"] = sorted(self.skills_win.phone)
         save_config(self.cfg)
         self.say(f"Skills saved. I know {len(self.skill_mgr.skills) - len(disabled)} tricks of the trade now.", 4)
 
