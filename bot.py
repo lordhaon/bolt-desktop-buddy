@@ -42,6 +42,7 @@ from reminder_box import ReminderBox
 from notifications import IgnoreAppsDialog, NotificationWatcher, friendly_app_name
 import listen as listenlib
 from tricks import TRICK_NAMES, TrickMixin, parse_trick
+from scare import ScareMixin
 from homeassist import INTENT as HA_INTENT, HomeAssistant
 from mailcheck import INTENT as MAIL_INTENT, MailChecker
 from connections import ConnectionsWindow
@@ -93,6 +94,9 @@ DEFAULT_CONFIG = {
     "snooze_minutes": 10,      # the Snooze button on the reminder pop-up
     "reminder_idle_dismiss_minutes": 30,   # put the pop-up away if you're away from the PC this long (0 = never)
     "wave_radius": 140,        # wave when the mouse comes this close (pixels), 0 = off
+    "scare_chance": 0.25,      # sometimes the pointer spooks him instead (laser zap, jump, faint); 0 = never
+    "scare_cooldown": 45,      # seconds between scares
+    "burn_secs": 14,           # how long laser burn marks stay on the screen
     "wave_talk_chance": 0.3,   # chance he also says hi out loud when he waves
     "listen": True,            # wake word: "hey <name>" / "okay <name>", then speak
     "mic_device": "",          # part of the mic's name, "" = Windows default
@@ -1092,7 +1096,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(DeliveryMixin, TrickMixin, QWidget):
+class Bot(DeliveryMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1159,6 +1163,7 @@ class Bot(DeliveryMixin, TrickMixin, QWidget):
         self.idle_dismissed = []   # reminders put away while you were away, told to you when you're back
         self.media = None
         self.init_tricks()
+        self.init_scare()
         self.listen_phase = None   # "listen" while recording, "think" while transcribing
         self.mic_level = 0.0
         self.listener = listenlib.Listener(self.cfg.get("name", "Bolt"), self.cfg.get("mic_device", ""),
@@ -1389,6 +1394,8 @@ class Bot(DeliveryMixin, TrickMixin, QWidget):
                 self.trick_tick(ground)
             elif self.state in ("meet", "dive", "scan"):
                 self.delivery_tick(ground)
+            elif self.state == "scare":
+                self.scare_tick(ground)
             elif self.state == "alert":
                 self.fy = ground - abs(math.sin(self.t * 0.25)) * 4 * self.scale
                 self.alert_ticks -= 1
@@ -1670,6 +1677,9 @@ class Bot(DeliveryMixin, TrickMixin, QWidget):
         if near:
             if self.state in ("idle", "sit", "wave"):
                 self.facing = 1 if c.x() > cx else -1   # keep an eye on you
+            if not self.cursor_near and self.maybe_scare():  # sometimes it gives him a fright instead
+                self.cursor_near = True
+                return
             if not self.cursor_near and time.time() > self.wave_cooldown:
                 self.set_state("wave", 45)
                 self.wave_cooldown = time.time() + 12
@@ -2180,6 +2190,8 @@ class Bot(DeliveryMixin, TrickMixin, QWidget):
             pose["arms"] = "wave" if self.speaking and (self.t // 10) % 2 else "down"
         else:  # idle breathing
             pose["by"] = 1 if (self.t // 30) % 2 else 0
+        if st == "scare":
+            self.scare_pose(pose)
         if st in ("meet", "dive", "scan") or self.parcel:
             self.delivery_pose(pose)
         talking = self.speaking or time.time() < self.talk_until
@@ -2206,6 +2218,7 @@ class Bot(DeliveryMixin, TrickMixin, QWidget):
                 p.fillRect(int((16 + k * 2) * s), int((7 - h / 2 + pose["by"]) * s), s, max(1, int(h * s)), col)
         p.restore()
         self.draw_scan_beam(p)
+        self.draw_scare_extras(p, s)
 
         # dizzy stars circling his head
         c = self.crash
@@ -2305,6 +2318,10 @@ class Bot(DeliveryMixin, TrickMixin, QWidget):
         tm.addSeparator()
         for key, label in TRICK_NAMES.items():
             tm.addAction(label, lambda k=key: self.do_trick(k))
+        tm.addSeparator()
+        tm.addAction("Zap the mouse pointer", lambda: self.start_scare("laser"))
+        tm.addAction("Jump scare", lambda: self.start_scare("jump"))
+        tm.addAction("Faint", lambda: self.start_scare("faint"))
         m.addAction("Set reminder…", self.reminder_dialog)
         m.addAction("List reminders", self.list_reminders)
         m.addSeparator()

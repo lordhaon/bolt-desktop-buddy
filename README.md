@@ -49,6 +49,14 @@ card shows.
 - **Move your mouse near him:** he turns to you, smiles and waves, and sometimes says hi.
   He waves at most once every 12 seconds. Set the distance with `wave_radius` (0 = off) and how
   often he speaks with `wave_talk_chance`.
+- **Sneaking up on him** sometimes gives him a fright instead (`scare_chance`, default 0.25; at most one scare
+  every `scare_cooldown` = 45 seconds):
+  - **Laser zap:** he jumps, charges his eye, and fires 1–3 laser shots at the pointer. Each one leaves a glowing,
+    smoking burn mark on the screen that cools to a charred scorch and fades after `burn_secs` (14) seconds.
+    Animals fire a pink magic beam and leave a sparkly scorch. The marks are click-through.
+  - **Fright jump:** "AAH!" and a big leap straight up.
+  - **Faint:** goes stiff, keels over with X eyes while his little ghost floats out, then gets back up.
+  - Right-click → **Tricks** → Zap the mouse pointer / Jump scare / Faint does them on demand.
 - **Left-click** the bot: open or close the chat. If it's showing an alert, clicking dismisses the alert.
 - **Drag** the bot to pick it up. When you let go, it falls back onto the taskbar.
   How badly the landing goes depends on the height:
