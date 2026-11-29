@@ -19,10 +19,11 @@ import json
 import re
 import uuid
 
+import kinds
 import pet_core
 
 PROFILE = ("name", "look", "personality", "theme")
-THEMES = ("auto", "tech", "forest")
+THEMES = ("auto",) + kinds.THEMES
 KEEP_FINISHED = 180 * 86_400_000          # remember finished reminders this long, so an old device can't bring them back
 JUST_DUE_BEFORE, JUST_DUE_AFTER = 120_000, 600_000
 MAX_REMINDERS = 2000

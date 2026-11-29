@@ -41,9 +41,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from PySide6.QtCore import QObject, Signal
 
-from kinds import is_robot
-
-THEMES = ("tech", "forest")
+from kinds import THEMES, is_robot
 
 UDP_PORT = 5006
 TCP_PORT = 5007
@@ -694,7 +692,7 @@ class BotLink(QObject):
             c.close()
 
     def my_theme(self):
-        """Our portal / panel theme as friends should see it: "tech" or "forest" ("auto" follows the buddy)."""
+        """Our portal / panel theme as friends should see it, one of THEMES ("auto" follows the buddy)."""
         t = self.cfg.get("theme", "auto")
         if t in THEMES:
             return t

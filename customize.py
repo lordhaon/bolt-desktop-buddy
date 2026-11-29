@@ -6,11 +6,11 @@ import math
 import random
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QPainter
 import themes
 from kinds import is_robot
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QGridLayout, QHBoxLayout,
-                               QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSlider,
+                               QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
                                QVBoxLayout, QWidget)
 
 STYLE = """
@@ -70,7 +70,7 @@ class Preview(QWidget):
             hover = int((1 + math.sin(self.t * 0.15)) * s * 1.5) + s * 2
         x = (self.width() - self.gw * s) // 2
         floor = self.height() - 4 * s
-        p.fillRect(16, floor + 1, self.width() - 32, 3, QColor("#2f5a3a" if self.theme == "forest" else "#2b3a4a"))
+        p.fillRect(16, floor + 1, self.width() - 32, 3, QColor(themes.recolor("#2b3a4a", self.theme)))
         p.translate(x, floor - self.gh * s - hover)
         self.draw_robot(p, s, pose, self.look)
 
@@ -105,7 +105,20 @@ class CustomizeWindow(QWidget):
 
         form = QVBoxLayout()
         form.setSpacing(6)
-        root.addLayout(form, 2)
+        form.setContentsMargins(0, 0, 8, 0)
+        host = QWidget()
+        host.setObjectName("form")
+        host.setLayout(form)
+        area = QScrollArea(widgetResizable=True)          # scrolls on a small screen instead of squeezing
+        area.setFrameShape(QScrollArea.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        area.setStyleSheet("QScrollArea, QWidget#form { background:transparent; } QScrollBar:vertical { background:transparent; width:10px; margin:0; }"
+                           "QScrollBar::handle:vertical { background:#4a5366; border-radius:4px; min-height:24px; }"
+                           "QScrollBar::add-line, QScrollBar::sub-line { height:0; } QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }")
+        area.setWidget(host)
+        right = QVBoxLayout()
+        right.addWidget(area, 1)
+        root.addLayout(right, 2)
 
         form.addWidget(self._section("Name"))
         self.name = QLineEdit()
@@ -154,17 +167,17 @@ class CustomizeWindow(QWidget):
         form.addLayout(grid_l)
 
         form.addWidget(self._section("Theme"))
-        trow = QHBoxLayout()
+        trow = QGridLayout()
         self.theme_group = QButtonGroup(self)
-        for key, label in themes.CHOICES.items():
+        for i, (key, label) in enumerate(themes.CHOICES.items()):
             b = QPushButton(label)
             b.setCheckable(True)
             b.setProperty("key", key)
             self.theme_group.addButton(b)
-            trow.addWidget(b)
+            trow.addWidget(b, i // 3, i % 3)
         self.theme_group.buttonClicked.connect(self._refresh_preview)
         form.addLayout(trow)
-        hint = QLabel("Panels, menus, cards and portals: tech for robots, enchanted forest for animals.")
+        hint = QLabel("Panels, menus, cards and portals. Match buddy: tech for robots, enchanted forest for animals.")
         hint.setStyleSheet("color:#8b9bb0;font:9pt 'Segoe UI';")
         hint.setWordWrap(True)
         form.addWidget(hint)
@@ -206,10 +219,11 @@ class CustomizeWindow(QWidget):
         save.clicked.connect(self._save)
         buttons.addWidget(cancel)
         buttons.addWidget(save)
-        form.addLayout(buttons)
+        right.addLayout(buttons)
 
         self.load(cfg)
-        self.resize(780, 560)
+        area.setMinimumWidth(host.minimumSizeHint().width() + 12)
+        self.resize(max(780, self.minimumSizeHint().width()), min(host.sizeHint().height() + 80, QGuiApplication.primaryScreen().availableGeometry().height() - 60))
 
     # ------------------------------------------------------------------ helpers
     def _section(self, text):

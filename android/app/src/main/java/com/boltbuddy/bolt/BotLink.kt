@@ -53,7 +53,7 @@ object BotLink {
     const val UDP_PORT = 5006
     const val TCP_PORT = 5007
     const val CHUNK = 1 shl 20
-    val THEMES = setOf("tech", "forest")
+    val THEMES get() = Theme.NAMES
     private const val MAX_GB = 4.0
     val RISKY = setOf(".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
         ".wsh", ".hta", ".lnk", ".reg", ".jar", ".dll", ".cpl", ".msc", ".pif", ".appx", ".msix", ".apk", ".url",

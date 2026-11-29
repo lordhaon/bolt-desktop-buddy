@@ -76,7 +76,7 @@ SYNC_NAME = "sync.json"          # next to the reminders: what's shared with you
 DEFAULT_CONFIG = {
     "name": "Bolt",
     "look": {"head": "box", "body": "classic", "legs": "boots", "antenna": "ball", "color": "sky"},
-    "theme": "auto",             # panels / menus / portals: "auto" (match the buddy), "tech" or "forest"
+    "theme": "auto",             # panels / menus / portals: "auto" (match the buddy) or a theme from kinds.py
     # "ollama", "openai" (any OpenAI-compatible API), "anthropic" or "none" (no chatting)
     "provider": "ollama",
     "ollama_url": "http://localhost:11434",
@@ -903,13 +903,11 @@ class Bubble(QWidget):
         tail.closeSubpath()
         path = path.united(tail)
         pal = themes.panel()
-        p.setPen(QPen(QColor(pal["bubble_line"]), 1.5 if themes.name() == "forest" else 1))
+        p.setPen(QPen(QColor(pal["bubble_line"]), 1 if themes.name() == "tech" else 1.5))
         p.setBrush(QColor(pal["bubble"]))
         p.drawPath(path)
-        if themes.name() == "forest":                    # a little sprig of leaves on the corner
-            themes.leaf(p, 4, 6, 12, -30, themes.LEAVES[1])
-            themes.leaf(p, 4, 6, 9, 20, themes.LEAVES[0])
-            themes.star(p, w - 8, 7, 3, QColor("#ffd84a"))
+        if themes.name() != "tech":                      # a little sprig of leaves (or mushrooms, bubbles, stars) on the corner
+            themes.sprig(p, w)
 
     def mousePressEvent(self, e):
         self.hide()
@@ -985,20 +983,18 @@ class Portal(QWidget):
                           int(rx * (f + wob)), int(ry * (f - wob)))
         p.setBrush(QColor(st["hole"]))
         p.drawEllipse(QPoint(int(cx), int(cy)), int(rx * 0.22), int(ry * 0.3))
-        if name == "forest":
+        if name != "tech":
             # a living arch: leaves round the edge, sparkles swirling in, mushrooms at its feet
             for k in range(14):
                 a = -math.pi / 2 + (k / 13 - 0.5) * math.pi * 1.6 + math.sin(self.t * 0.05 + k) * 0.03
                 lx, ly = cx + math.cos(a) * rx * 1.02, cy + math.sin(a) * ry * 1.02
-                themes.leaf(p, lx, ly, 3.4 * self.s * self.amount, math.degrees(a) + (60 if k % 2 else -60),
-                            themes.LEAVES[k % 4])
+                themes.bit(p, name, lx, ly, 3.4 * self.s * self.amount, math.degrees(a) + (60 if k % 2 else -60), k)
             for a, r, life, k in self.sparks:
                 themes.star(p, cx + math.cos(a) * rx * r, cy + math.sin(a) * ry * r,
                             self.s * (0.6 + life / 30), QColor(st["spark"][k % len(st["spark"])]))
             if self.amount > 0.5:
-                for dx, size, cap in ((-0.95, 1.4, "#d94a4a"), (-0.65, 0.9, "#b07bff"), (0.75, 1.2, "#d94a4a"),
-                                      (1.0, 0.8, "#ffb02e")):
-                    themes.mushroom(p, cx + dx * rx, h - 2, size * self.s * 2.2 * self.amount, cap)
+                for k, (dx, size) in enumerate(((-0.95, 1.4), (-0.65, 0.9), (0.75, 1.2), (1.0, 0.8))):
+                    themes.sprout(p, name, cx + dx * rx, h - 2, size * self.s * 2.2 * self.amount, k)
         else:
             p.setPen(Qt.NoPen)                                          # tech gate: chasing segment lights
             for k in range(16):
@@ -1164,7 +1160,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, FocusMi
         self.searching = False        # holding the magnifying glass
         self.apps = []
         self.start_rect = None
-        self.app_menu = applib.AppMenu(self.cfg["name"], forest=themes.resolve(self.cfg.get("theme", "auto"), self.is_pet()) == "forest")
+        self.app_menu = applib.AppMenu(self.cfg["name"], themes.resolve(self.cfg.get("theme", "auto"), self.is_pet()))
 
         # screen hopping
         self.hop = None               # dict describing the current jump / portal trip
@@ -1309,7 +1305,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, FocusMi
         """Panels, menus, cards and portals follow the chosen theme (robot -> tech, animals -> forest by default)."""
         name = self.theme_name()
         themes.set_theme(name)
-        self.app_menu.set_owner(self.cfg["name"], forest=name == "forest")
+        self.app_menu.set_owner(self.cfg["name"], name)
         self.bubble.update()
         self.chat.update()
 

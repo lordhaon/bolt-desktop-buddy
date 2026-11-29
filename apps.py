@@ -170,7 +170,24 @@ THEMES = {
                    empty="Only leaves here… 🍃", footer="✨ {} apps growing in the grove",
                    hover=((214, 255, 120, 50), "#d6ff78"), press=((196, 150, 255, 120), "#c496ff")),
 }
-from themes import GLOW, make_flies, drift, paint_panel, star  # noqa: E402
+
+
+def _menu_theme(border, search, text, muted, hover, press, **words):
+    def rgb(c):
+        q = QColor(c)
+        return q.red(), q.green(), q.blue()
+    return dict(search=f"QLabel{{background:{search};color:{text};border:1px solid {border};border-radius:16px;padding:7px 14px;}}",
+                heading=f"color:{text};font:600 10pt 'Segoe UI';", text=f"color:{text};", muted=f"color:{muted};" + "font:{} 'Segoe UI';",
+                hover=((*rgb(hover), 50), hover), press=((*rgb(press), 120), press), **words)
+
+
+THEMES["mushroom"] = _menu_theme("#d9694f", "#1a0e10", "#fbeedd", "#c4a08a", "#ffb38a", "#e8604f", title="🍄  {}'s mushroom village",
+                                 prompt="🍄  Ask around the village…", typed="🍄  ", empty="Nobody home under that cap…", footer="🍄 {} apps in the village")
+THEMES["ocean"] = _menu_theme("#2fb8b0", "#071821", "#e8fbf8", "#8fbcc0", "#6ff0e0", "#ff9d85", title="🐚  {}'s reef",
+                              prompt="🌊  Dive for an app…", typed="🌊  ", empty="Only bubbles here…", footer="🐠 {} apps in the reef")
+THEMES["galaxy"] = _menu_theme("#9a6bff", "#0b081c", "#f1ecff", "#a99fd0", "#ff9be6", "#9fe8ff", title="🌌  {}'s galaxy",
+                               prompt="🔭  Scan the stars…", typed="🔭  ", empty="Just empty space…", footer="⭐ {} apps in orbit")
+from themes import drift, glow, make_flies, paint_panel, star  # noqa: E402
 
 
 class Tile(QWidget):
@@ -204,19 +221,19 @@ class Tile(QWidget):
         p.setBrush(QColor(*fill))
         p.setPen(QColor(edge))
         p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 8, 8)
-        if self.theme is THEMES["forest"]:                          # magic twinkles around the chosen tile
+        if self.theme is not THEMES["tech"]:                        # magic twinkles around the chosen tile
             r = self.rect()
             for x, y, k in ((r.left() + 8, r.top() + 8, 0), (r.right() - 9, r.top() + 12, 1), (r.right() - 12, r.bottom() - 10, 2)):
-                star(p, x, y, 4 if self.mode == "press" else 3, QColor(GLOW[k + (1 if self.mode == "press" else 0)]))
+                star(p, x, y, 4 if self.mode == "press" else 3, QColor(glow()[k + (1 if self.mode == "press" else 0)]))
 
 
 class AppMenu(QWidget):
     COLS, ROWS = 4, 3
 
-    def __init__(self, bot_name, forest=False):
+    def __init__(self, bot_name, style="tech"):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.theme = THEMES["tech"]
-        self.forest = False
+        self.style_name = "tech"
         self.owner = bot_name
         self.total = None
         self.t = 0
@@ -254,14 +271,15 @@ class AppMenu(QWidget):
         self.footer.setStyleSheet("color:#8b9bb0;font:8pt 'Segoe UI';")
         lay.addWidget(self.footer)
         self.apps = []
-        self.set_owner(bot_name, forest)
+        self.set_owner(bot_name, style)
         self.adjustSize()
         self.anim = None
 
-    def set_owner(self, name, forest=False):
-        """Who owns the menu and how it looks: 'tech' for the robot, 'forest' (magic grove) for animals."""
-        self.owner, self.forest = name, bool(forest)
-        th = self.theme = THEMES["forest" if forest else "tech"]
+    def set_owner(self, name, style="tech"):
+        """Who owns the menu and which theme it has."""
+        self.owner, self.style_name = name, style if style in THEMES else "tech"
+        plain = self.style_name == "tech"
+        th = self.theme = THEMES[self.style_name]
         self.search.setStyleSheet(th["search"])
         self.heading.setStyleSheet(th["heading"])
         self.heading.setText(th["title"].format(name))
@@ -270,7 +288,7 @@ class AppMenu(QWidget):
         self.footer.setStyleSheet(th["muted"].format("8pt"))
         if self.total is not None:
             self.footer.setText(th["footer"].format(self.total))
-        self.layout().setContentsMargins(18, 22 if forest else 16, 18, 26 if forest else 14)
+        self.layout().setContentsMargins(18, 16 if plain else 22, 18, 14 if plain else 26)
         for t in self.tiles:
             t.theme = th
             t.text.setStyleSheet(th["text"])
@@ -367,4 +385,4 @@ class AppMenu(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        paint_panel(p, self.rect(), "forest" if self.forest else "tech", self.t, self.flies, radius=16)
+        paint_panel(p, self.rect(), self.style_name, self.t, self.flies, radius=16)

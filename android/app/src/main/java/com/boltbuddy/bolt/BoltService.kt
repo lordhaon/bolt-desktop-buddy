@@ -117,7 +117,7 @@ class BoltService : Service() {
     var carrying = false
     /** Delivery portal above Bolt (in-app stage), like the PC's portal above the network icon. */
     var portalX = 0f; var portalY = 0f; var portalOpenAt = 0L; var portalCloseAt = 0L
-    /** The portal's style ("tech" / "forest"): ours when sending, the friend's when they deliver. */
+    /** The portal's style (a theme's name): ours when sending, the friend's when they deliver. */
     private var portalTheme: String? = null
     /** A friend's bot dropping out of the portal to hand over a parcel (their current look). */
     private var visitorLook: Map<String, String>? = null

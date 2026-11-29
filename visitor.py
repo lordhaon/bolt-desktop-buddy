@@ -93,7 +93,7 @@ class SkyPortal(QWidget):
         self.setFixedSize(34 * scale, 22 * scale)
         self.amount, self.target, self.t = 0.0, 0.0, 0
         self.sparks = []
-        self.style = None            # None = follow the current theme; "tech" / "forest" to pin it
+        self.style = None            # None = follow the current theme; a theme's name to pin it
         self.timer = QTimer(self, interval=33, timeout=self._tick)
 
     def open_at(self, cx, cy):
@@ -148,11 +148,11 @@ class SkyPortal(QWidget):
             f = 1 - i * 0.08
             a0 = int((self.t * (9 + i * 4)) % 360) * 16
             p.drawArc(QRect(int(cx - rx * f), int(cy - ry * f), int(2 * rx * f), int(2 * ry * f)), a0, 250 * 16)
-        if name == "forest":                                             # a fairy ring: leaves turning around the rim
+        if name != "tech":                                               # a fairy ring: leaves (or whatever the theme has) turning around the rim
             for k in range(10):
                 a = self.t * 0.05 + k * math.tau / 10
                 lx, ly = cx + math.cos(a) * rx * 1.05, cy + math.sin(a) * ry * 1.05
-                themes.leaf(p, lx, ly, 3.2 * self.s * self.amount, math.degrees(a) + 90, themes.LEAVES[k % 4])
+                themes.bit(p, name, lx, ly, 3.2 * self.s * self.amount, math.degrees(a) + 90, k)
             for a, r, life, k in self.sparks:
                 themes.star(p, cx + math.cos(a) * rx * r, cy + math.sin(a) * ry * r, self.s * 0.9,
                             QColor(st["spark"][k % len(st["spark"])]))
@@ -198,7 +198,7 @@ class Visitor(QWidget):
 
     def portal_kind(self):
         """The friend's own portal style: the theme they sent with the delivery, else a guess from their buddy."""
-        if getattr(self, "portal_theme", None) in ("tech", "forest"):
+        if getattr(self, "portal_theme", None) in themes.PORTAL:
             return self.portal_theme
         return "tech" if is_robot(self.look) else "forest"
 
@@ -460,7 +460,7 @@ class Letter(QWidget):
         p.translate(w / 2, h / 2)
         p.rotate(math.sin(self.t * 0.2) * 10)
         p.scale(self.size, self.size)
-        forest = self.style == "forest"
+        forest = self.style != "tech"
         ew, eh = 11 * s, 7.5 * s
         body = QRect(int(-ew / 2), int(-eh / 2), int(ew), int(eh))
         p.setPen(QPen(QColor("#8a6236" if forest else "#3a4a5e"), max(1.0, s * 0.35)))
@@ -473,11 +473,11 @@ class Letter(QWidget):
             p.setBrush(QColor("#ff7ad9"))
             p.drawEllipse(QRect(int(-1.4 * s), int(-0.2 * s), int(1.6 * s), int(1.6 * s)))
             p.drawEllipse(QRect(int(-0.2 * s), int(-0.2 * s), int(1.6 * s), int(1.6 * s)))
-            themes.leaf(p, ew / 2 - s, -eh / 2, 3.5 * s, -40, themes.LEAVES[1])
+            themes.bit(p, self.style, ew / 2 - s, -eh / 2, 3.5 * s, -40, 1)
             for k in range(3):
                 a = self.t * 0.3 + k * 2.1
                 themes.star(p, math.cos(a) * ew * 0.7, math.sin(a) * eh * 0.8, s * 0.8,
-                            QColor(themes.GLOW[k % len(themes.GLOW)]))
+                            QColor(themes.glow(self.style)[k % 5]))
         else:                                                                   # blue seal and speed lines
             p.setBrush(QColor("#3a8fd1"))
             p.drawEllipse(QRect(int(-1 * s), int(-0.1 * s), int(2 * s), int(2 * s)))

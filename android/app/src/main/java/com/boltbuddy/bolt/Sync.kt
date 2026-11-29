@@ -7,6 +7,7 @@ import java.util.UUID
 
 /** One shared bot on several devices: the merging rules, the same as the PC's sync_core.py (see there). Times in epoch ms. */
 object SyncCore {
+    val THEMES = listOf("auto", "tech", "forest", "mushroom", "ocean", "galaxy")
     val PROFILE = listOf("name", "look", "personality", "theme")
     private const val KEEP_FINISHED = 180L * 86_400_000
     private const val JUST_DUE_BEFORE = 120_000L
@@ -32,7 +33,7 @@ object SyncCore {
             else -> emptyMap()
         }.ifEmpty { null }
         "name" -> (v as? String)?.trim()?.replace(Regex("\\s+"), " ")?.take(40)?.ifEmpty { null }
-        "theme" -> (v as? String)?.trim()?.takeIf { it in listOf("auto", "tech", "forest") }
+        "theme" -> (v as? String)?.trim()?.takeIf { it in THEMES }
         else -> (v as? String)?.trim()?.take(4000)
     }
 

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGrid
 
 import habits_core
 import pet_core
+import themes
 from focus_mode import mins_text, xp_for
 from reminders import describe_repeat, next_due, parse_when
 from tricks import TRICK_NAMES
@@ -951,6 +952,12 @@ class BoltMenu(QDialog):
         self.timer = QTimer(self, interval=1000, timeout=self._tick)
         self.nav.setCurrentRow(0)
 
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        themes.backdrop(p, self.rect())
+
     def page(self):
         return list(self.pages.values())[max(0, self.stack.currentIndex())]
 
@@ -981,7 +988,6 @@ class BoltMenu(QDialog):
         self.activateWindow()
 
     def reskin(self):
-        import themes
         themes.skin(self)
 
     def then(self, fn):
