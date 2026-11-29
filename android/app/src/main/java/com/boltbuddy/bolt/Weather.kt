@@ -158,39 +158,48 @@ object Weather {
     // ------------------------------------------------------------ where the phone is
     fun mayLocate(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    /** Two decimals is about a kilometre: plenty for the weather. */
+    fun rough(lat: Double, lon: Double) = Spot(round(lat * 100) / 100, round(lon * 100) / 100, "")
+
     /** Roughly where the phone is, once, on the main thread. null if it can't tell within a few seconds. */
+    fun locate(act: Activity, done: (Spot?) -> Unit) = find(act) { l -> done(l?.let { rough(it.latitude, it.longitude) }) }
+
+    /** Where the phone is, once, on the main thread. exact: a newer, closer answer. fresh: not one from before. */
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
-    fun locate(act: Activity, done: (Spot?) -> Unit) {
-        val lm = act.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    fun find(ctx: Context, exact: Boolean = false, fresh: Boolean = false, done: (Location?) -> Unit) {
+        val lm = ctx.applicationContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val main = Handler(Looper.getMainLooper())
         var over = false
+        var best: Location? = null
         val listeners = ArrayList<LocationListener>()
         fun finish(l: Location?) {
             if (over) return
             over = true
             main.removeCallbacksAndMessages(null)
             listeners.forEach { try { lm.removeUpdates(it) } catch (_: Exception) {} }
-            // two decimals is about a kilometre: plenty for the weather
-            done(l?.let { Spot(round(it.latitude * 100) / 100, round(it.longitude * 100) / 100, "") })
+            done(l)
         }
         fun age(l: Location) = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 60_000_000_000L       // minutes
         try {
             val on = lm.getProviders(true)
             if (on.isEmpty()) return finish(null)
             val last = on.mapNotNull { try { lm.getLastKnownLocation(it) } catch (_: Exception) { null } }.minByOrNull { age(it) }
-            if (last != null && age(last) <= 20) return finish(last)
-            main.postDelayed({ finish(last?.takeIf { age(it) < 720 }) }, 8000)
+            if (last != null && !fresh && age(last) <= (if (exact) 2 else 20)) return finish(last)
+            main.postDelayed({ finish(best ?: last?.takeIf { !exact && age(it) < 720 }) }, if (exact) 15000 else 8000)
             for (p in on) if (p != LocationManager.PASSIVE_PROVIDER) try {
                 val l = object : LocationListener {
-                    override fun onLocationChanged(x: Location) = finish(x)
+                    override fun onLocationChanged(x: Location) {
+                        if (best.let { it == null || x.accuracy < it.accuracy }) best = x
+                        if (!exact || x.accuracy <= 60) finish(x)
+                    }
                     override fun onProviderDisabled(x: String) {}
                     override fun onProviderEnabled(x: String) {}
                     @Deprecated("older phones call it") override fun onStatusChanged(x: String?, s: Int, e: Bundle?) {}
                 }
                 listeners.add(l)
-                lm.requestSingleUpdate(p, l, Looper.getMainLooper())
-            } catch (_: Exception) {}          // some sources need the exact-location permission, which he doesn't ask for
+                if (exact) lm.requestLocationUpdates(p, 1000, 0f, l, Looper.getMainLooper()) else lm.requestSingleUpdate(p, l, Looper.getMainLooper())
+            } catch (_: Exception) {}          // some sources need the exact-location permission
         } catch (_: Exception) { finish(null) }
     }
 

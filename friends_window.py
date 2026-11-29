@@ -71,7 +71,9 @@ class FriendsWindow(QDialog):
                                                    "Choose which in right-click → Menu → Skills"),
                 ("files", "Allow file requests", "Ask from your phone: \"find the insurance PDF and send it to me\".\n"
                                                  "Looks in Desktop, Documents, Downloads, Pictures and Videos only.\n"
-                                                 "It can find and send, never change or delete.")):
+                                                 "It can find and send, never change or delete."),
+                ("run", "Let it start things here", "Routines on your phone can run this PC's routines and open its shortcuts and apps,\n"
+                                                    "like when you get to work. Only things that are already on this PC.")):
             c = QCheckBox(text)
             c.setToolTip(tip)
             c.setStyleSheet("margin-left:18px")
@@ -85,6 +87,7 @@ class FriendsWindow(QDialog):
         self.sent_btn.clicked.connect(self._sent)
         row3.addWidget(self.sent_btn)
         lay.addLayout(row3)
+        lay.addWidget(self.may["run"])
 
         lay.addWidget(QLabel("Bots nearby", objectName="h"))
         self.nearby = QListWidget()
@@ -192,6 +195,11 @@ class FriendsWindow(QDialog):
                 "It can look in:\n" + "\n".join(self.bot.request_folders().values()) + "\n\n"
                 "Anyone holding that phone unlocked could ask, so the phone wants your fingerprint or PIN for private-looking files. "
                 "Password files, keys and hidden files are never offered.") != QMessageBox.Yes:
+            return self.may[key].setChecked(False)
+        if on and key == "run" and QMessageBox.question(
+                self, "Start things here", f"Let routines on {self.link.display(fid)} start things on this PC?\n\n"
+                "It can run the routines you've made here and open your shortcuts and any app from the Start menu, by name. "
+                "It can't make new ones or send commands. Anyone holding that phone unlocked could use it.") != QMessageBox.Yes:
             return self.may[key].setChecked(False)
         self.bot.set_may(fid, key, on)
 

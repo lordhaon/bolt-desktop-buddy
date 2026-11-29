@@ -145,6 +145,11 @@ def run(text, match, ctx):
     k = _called(text, ctx, data)
     if not k:
         return None
+    return run_steps(k, data, ctx)
+
+
+def run_steps(k, data, ctx):
+    """Do a routine's steps. Returns what to say."""
     lines = [{"good morning": "☀️ Good morning!", "good night": "🌙 Good night!"}.get(k, "")]
     for s in data[k]:
         try:

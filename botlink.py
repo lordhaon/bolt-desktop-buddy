@@ -197,7 +197,7 @@ class BotLink(QObject):
         self._stop = threading.Event()
         self._pair_busy = False
         self.server = None
-        self.ask_handler = self.fetch_handler = None      # set by asking.py
+        self.ask_handler = self.fetch_handler = self.run_handler = None      # set by asking.py
 
     # ------------------------------------------------------------ identity / friends
     @property
@@ -256,7 +256,7 @@ class BotLink(QObject):
     def _kept(self, fid, pub):
         """Pairing again with the very same device (same key): what you set for it stays. Otherwise start clean."""
         old = self.friends.get(fid) or {}
-        keep = {k: old[k] for k in ("nick", "auto_accept", "share", "skills", "files") if k in old} if old.get("pub") == pub else {}
+        keep = {k: old[k] for k in ("nick", "auto_accept", "share", "skills", "files", "run") if k in old} if old.get("pub") == pub else {}
         self._keys.pop(fid, None)
         self.stale.discard(fid)
         return {"auto_accept": False, **keep}
@@ -471,6 +471,10 @@ class BotLink(QObject):
             if not f.get("share"):
                 return h._reply(403, {"error": "sharing is off"})
             return h._reply(200, raw=self.seal(key, json.dumps(self.ask_handler(fid, obj)).encode(), b"/ask"))
+        if path == "/run" and self.run_handler:
+            if not f.get("share"):
+                return h._reply(403, {"error": "sharing is off"})
+            return h._reply(200, raw=self.seal(key, json.dumps(self.run_handler(fid, obj)).encode(), b"/run"))
         if path == "/fetch" and self.fetch_handler:
             return self._srv_fetch(h, fid, key, obj)
         h._reply(404, {"error": "unknown"})

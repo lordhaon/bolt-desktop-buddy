@@ -220,6 +220,7 @@ class BoltService : Service() {
         linkUi = LinkUi(this).also { BotLink.listener = it }
         try { BotLink.start(this) } catch (_: Exception) {}
         Sync.start()
+        try { Routines.arm(this) } catch (_: Exception) {}
         if (floating) main.postDelayed({ say(listOf("Hi! I'm ${Prefs.name}. Tap me to chat!", "${Prefs.name}, reporting for duty!",
             "Ooh, a new screen to explore!").random(), 5) }, 800)
     }

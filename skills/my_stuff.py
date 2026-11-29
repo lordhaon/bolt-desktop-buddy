@@ -186,7 +186,7 @@ def _teach(name, found, bad, ctx, data):
     had = n in data
     data[n] = found
     _save(ctx, data)
-    return f"📌 {'Changed' if had else 'Got it'}: \{n}\" opens {_join([show(x) for x in found])}."
+    return f"📌 {'Changed' if had else 'Got it'}: \"{n}\" opens {_join([show(x) for x in found])}."
 
 
 def run(text, match, ctx):

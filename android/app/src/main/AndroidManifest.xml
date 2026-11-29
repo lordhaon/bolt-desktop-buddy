@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- "what's the weather": roughly where the phone is, only when asked -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- routines that start when you arrive somewhere or leave: asked for only when you make one -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- the voice chat: only used while it's on screen -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- updates from GitHub: Android still asks before installing one -->
@@ -22,9 +26,16 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
+        <!-- routines: "open an app" -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
@@ -104,6 +115,11 @@
             android:taskAffinity=".prompt"
             android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
 
+        <activity
+            android:name=".RoutinesActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:label="Routines" />
         <activity android:name=".SettingsActivity" android:exported="false" android:label="Settings" />
         <activity
             android:name=".GameActivity"
@@ -152,6 +168,8 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Robot companion: reminder alerts, and a local-network link for sending files to the user's paired computers" />
         </service>
+
+        <receiver android:name=".RoutineReceiver" android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

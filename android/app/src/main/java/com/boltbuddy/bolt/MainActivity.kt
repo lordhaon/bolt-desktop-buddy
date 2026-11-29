@@ -58,7 +58,7 @@ class MainActivity : Activity() {
             text = t; textSize = 17f; contentDescription = what; setOnClickListener { startActivity(Intent(this@MainActivity, cls)) }
             top.addView(this, LinearLayout.LayoutParams(dp(48), dp(44)))
         }
-        val icons = listOf(icon("👥", "Bot friends", FriendsActivity::class.java), icon("⚙", "Settings", SettingsActivity::class.java))
+        val icons = listOf(icon("📋", "Routines", RoutinesActivity::class.java), icon("👥", "Bot friends", FriendsActivity::class.java), icon("⚙", "Settings", SettingsActivity::class.java))
 
         // ---- needs
         val needs = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(2), dp(10), dp(4)) }

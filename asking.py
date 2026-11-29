@@ -3,6 +3,9 @@
 Both are off until you tick them for a device in the friends list, and only a device you share the bot with can have them.
   POST /ask    sealed {text}   -> {handled, say?, files?: [{token, name, folder, size, when, private}]}
   POST /fetch  sealed {token}  -> the file, in sealed frames like an upload
+  POST /run    sealed {list}   -> {ok, routines, shortcuts, apps}: the names of what it may start here
+               sealed {id, name, why, do: [{k: routine | shortcut | app, n: name}]} -> {ok, missing?}
+Starting things has its own tick. Only names that already exist on this PC can be started: a phone can't send commands or make new ones.
 A file can only be fetched with a token from a search result, by the device that asked, within 10 minutes, unchanged.
 It can find and hand over, nothing else. What was handed over is listed in file_requests.json.
 """
@@ -12,19 +15,23 @@ import secrets
 import threading
 import time
 
+import apps as applib
 import filefind
 from paths import APP_DIR, DATA_DIR
 
 SAFE_SKILLS = ["calculator", "clock", "focus", "fun", "habits", "lists", "routines", "system", "timer", "weather"]    # the rest act on the PC itself
 TOKEN_SECS = 600
 LOG_KEEP = 200
+MAX_DO = 15
 
 
 class AskingMixin:
     def init_asking(self, link, log_path):
         self._ask_log_path, self._ask_tokens, self._ask_busy = log_path, {}, threading.Lock()
         self._ask_tokens_lock = threading.Lock()
+        self._run_lock, self._run_seen = threading.Lock(), {}
         link.ask_handler = self.answer_ask
+        link.run_handler = self.answer_run
         link.fetch_handler = self.file_for
         link.fetched.connect(self.on_fetched)
 
@@ -34,7 +41,7 @@ class AskingMixin:
 
     def set_may(self, fid, what, on):
         f = self.link.friends.get(fid)
-        if f and what in ("skills", "files"):
+        if f and what in ("skills", "files", "run"):
             if on and f.get("share"):
                 f[what] = True
             else:
@@ -77,6 +84,73 @@ class AskingMixin:
             if r:
                 return {"handled": True, "say": str(r)[:1500]}
         return {"handled": False}
+
+    def _mine(self, key):
+        """One of my skills, if it's on: (its module, a context for it)."""
+        from skills import SkillContext
+        sk = next((s for s in self.skill_mgr.skills if s.key == key and self.skill_mgr.enabled(s)), None)
+        return (sk.module, SkillContext(self.skill_mgr, sk)) if sk else (None, None)
+
+    def startable(self):
+        """What a phone may start here, by name: {"routine" | "shortcut" | "app": {name: how}}."""
+        out = {"routine": {}, "shortcut": {}, "app": {a["name"]: a for a in list(self.apps or [])}}
+        for kind, key in (("routine", "routines"), ("shortcut", "my_stuff")):
+            mod, ctx = self._mine(key)
+            if mod:
+                out[kind] = {k: v for k, v in mod.load(ctx).items() if v}
+        return out
+
+    def answer_run(self, fid, obj):
+        if not self._may(fid, "run"):
+            return {"ok": False, "error": "off"}
+        have = self.startable()
+        if obj.get("list"):
+            return {"ok": True, "routines": list(have["routine"])[:100], "shortcuts": list(have["shortcut"])[:100],
+                    "apps": sorted(have["app"], key=str.lower)[:600]}
+        do = [(str(x.get("k")), str(x.get("n"))) for x in (obj.get("do") or [])[:MAX_DO] if isinstance(x, dict)]
+        found = [(k, n) for k, n in do if n in have.get(k, {})]
+        missing = [n[:60] for k, n in do if n not in have.get(k, {})]
+        rid, now = (fid, str(obj.get("id"))[:40]), time.time()
+        with self._run_lock:
+            self._run_seen = {k: t for k, t in self._run_seen.items() if now - t < 3600}
+            again = rid in self._run_seen
+            self._run_seen[rid] = now
+        if found and not again:          # asked twice means our first answer got lost on the way
+            name, why = " ".join(str(obj.get("name") or "").split())[:40], " ".join(str(obj.get("why") or "").split())[:80]
+            threading.Thread(target=self._start_things, args=(fid, name, why, found), daemon=True).start()
+        return {"ok": True, "missing": missing}
+
+    def _start_things(self, fid, name, why, do):
+        opened, said = [], []
+        for kind, n in do:
+            try:
+                if kind == "app":
+                    applib.launch(next(a for a in self.apps if a["name"] == n))
+                    opened.append(n)
+                elif kind == "shortcut":
+                    mod, ctx = self._mine("my_stuff")
+                    ok, bad = mod.launch(n, ctx, mod.load(ctx))
+                    opened += ok
+                    said += [f"I couldn't open {b}." for b in bad]
+                else:
+                    mod, ctx = self._mine("routines")
+                    said.append(mod.run_steps(n, mod.load(ctx), ctx))
+            except Exception as e:
+                print("couldn't start for the phone:", kind, n, e)
+                said.append(f"{n} didn't work.")
+        who = self.link.display(fid)
+        head = f"📱 {who}: {name}" + (f" ({why})" if why else "") + "."
+        if opened:
+            head += " Opened " + ", ".join(opened) + "."
+        text = "\n".join([head] + said)
+
+        def tell():
+            if not self.chat.isVisible():
+                self.chat.add(self.cfg["name"], text)
+            self.say(text, 8, voice=False)
+            if said:
+                self.speak(" ".join(said))
+        self.skill_mgr.ui.emit(tell)
 
     def _find(self, fid, q):
         if q.get("vague"):

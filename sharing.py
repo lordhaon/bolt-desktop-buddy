@@ -37,7 +37,7 @@ class SharingMixin:
             f["share"] = True
             self.stamp_shared()
         else:
-            for k in ("share", "skills", "files"):      # what it may ask for goes too (asking.py)
+            for k in ("share", "skills", "files", "run"):      # what it may ask for goes too (asking.py)
                 f.pop(k, None)
         self.link.save_friends()
 

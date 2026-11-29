@@ -63,6 +63,12 @@ object Prefs {
     /** Use the phone's (approximate) location for "what's the weather". Android asks first, and no means no. */
     var weatherHere: Boolean get() = sp.getBoolean("weather_here", true); set(v) = put("weather_here", v)
 
+    // ---- routines (Routines): the list, places being watched, whether you're at each, when each last started by itself
+    var routines: String get() = str("routines", "[]"); set(v) = put("routines", v)
+    var routinesArmed: String get() = str("routines_armed", ""); set(v) = put("routines_armed", v)
+    var routineState: String get() = str("routine_state", "{}"); set(v) = put("routine_state", v)
+    var routineRan: String get() = str("routine_ran", "{}"); set(v) = put("routine_ran", v)
+
     // ---- updates from GitHub
     var updateCheck: Boolean get() = sp.getBoolean("update_check", true); set(v) = put("update_check", v)
     var updateChecked: Long get() = sp.getLong("update_checked", 0L); set(v) = put("update_checked", v)

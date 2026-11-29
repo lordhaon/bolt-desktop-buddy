@@ -179,6 +179,7 @@ class SettingsActivity : Activity() {
         col.addView(button("Try the voice chat") { startActivity(Intent(this, AssistActivity::class.java)) })
 
         header("7. Extras")
+        col.addView(button("📋  Routines") { startActivity(Intent(this, RoutinesActivity::class.java)) })
         val tricks = CheckBox(this).apply { text = "Do a random trick every ~15 minutes"; setTextColor(Color.WHITE); isChecked = Prefs.trickMinutes > 0 }
         tricks.setOnCheckedChangeListener { _, c -> Prefs.trickMinutes = if (c) 15 else 0 }
         col.addView(tricks)

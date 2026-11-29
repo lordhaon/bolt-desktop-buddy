@@ -685,6 +685,13 @@ object BotLink {
     /** Blocking. Ask the bot on your own PC for something: a skill's answer, or files to pick from (the PC's asking.py). */
     fun ask(fid: String, text: String) = call(fid, "/ask", JSONObject().put("text", text), 25)
 
+    /** Blocking. What a PC will start for this phone: {ok, routines, shortcuts, apps}. */
+    fun pcMenu(fid: String) = call(fid, "/run", JSONObject().put("list", true), 15)
+
+    /** Blocking. Have a PC run its own routines, or open its shortcuts and apps. Only names are sent. */
+    fun pcRun(fid: String, id: String, name: String, why: String, steps: List<Step>) = call(fid, "/run", JSONObject().put("id", id).put("name", name).put("why", why)
+        .put("do", JSONArray(steps.map { JSONObject().put("k", it.p).put("n", it.v) })), 15)
+
     /** Blocking. Get a file the PC found (one of ask()'s tokens) into Downloads/Bolt Inbox. Throws LinkError if it can't. */
     fun fetch(fid: String, token: String, fileName: String, size: Long) {
         val f = friend(fid) ?: throw LinkError("not a friend")

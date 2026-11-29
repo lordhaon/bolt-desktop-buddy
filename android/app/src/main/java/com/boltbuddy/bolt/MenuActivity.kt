@@ -48,6 +48,7 @@ class MenuActivity : Activity() {
             "🎙 Talk" to { startActivity(Intent(this, ChatActivity::class.java).putExtra("listen", true)) })
         tricks.chunked(2).forEach { pair(it[0], it.getOrNull(1)) }
         item("👥  Bot friends · send files") { startActivity(Intent(this, FriendsActivity::class.java)) }
+        item("📋  Routines") { startActivity(Intent(this, RoutinesActivity::class.java)) }
         item("⚙  Settings / customize") { startActivity(Intent(this, SettingsActivity::class.java)) }
         if (svc?.floating == true) {
             item("🏠  Open the app") { startActivity(Intent(this, MainActivity::class.java)) }

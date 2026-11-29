@@ -176,6 +176,10 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     }
 
     private fun rest(text: String) {
+        Routines.called(text, Routines.all(), Prefs.name)?.let { r ->
+            boltSays("📋 Okay, ${r.name}.")
+            return Routines.run(act, r, "")
+        }
         // DMs by asking: "tell Sam I'm on my way", "say hi to Lotl" (before reminders and the AI)
         when (val d = Parse.dm(text, BotLink.friends(), Prefs.name)) {
             is Parse.Dm.Ok -> return sendDm(d.fid, d.text)
