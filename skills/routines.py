@@ -9,7 +9,7 @@ from skills import clean
 NAME = "Routines"
 DESCRIPTION = "Several things in one go: good morning, good night, or your own."
 EXAMPLES = ["good morning", "good night", "make a routine called movie time: turn off the lights, set volume to 30, open Netflix",
-            "run movie time", "add lock my pc to my good night routine", "what's in my good night routine", "list my routines"]
+            "run movie time", "add run backup to my good night routine", "add lock my pc to my good night routine", "what's in my good night routine", "list my routines"]
 PATTERN = re.compile(r"\w")
 PRIORITY = 16
 FIRST = True                     # asked before anything else, so wanted() has to be sure
@@ -25,7 +25,7 @@ DELETE = re.compile(r"^(?:delete|forget|reset)\s+(?:my\s+|the\s+)?(.+?)\s+routin
 SHOW = re.compile(r"^(?:what'?s|what is|show(?: me)?|read)\s+(?:in\s+)?(?:my\s+|the\s+)?(.+?)\s+routine$", re.I)
 LIST = re.compile(r"^(?:(?:what are|list|show)(?: me)? my routines|what routines do (?:i|you) have|my routines)$", re.I)
 RUN = re.compile(r"^(?:run|start|do|begin)\s+(?:my\s+|the\s+)?(.+?)(?:\s+routine)?$", re.I)
-VERB = (r"(?:turn|switch|open|launch|start|lock|play|pause|set|say|tell|mute|unmute|wait|show|read|check|what|how|will|dance|"
+VERB = (r"(?:turn|switch|open|launch|start|run|lock|play|pause|set|say|tell|mute|unmute|wait|show|read|check|what|how|will|dance|"
         r"do|the weather|my|today|tomorrow|next|toggle|close|dim|stop|resume|take|reminders|to-?do)")
 MAX_STEPS = 15
 

@@ -111,12 +111,20 @@ def run(text, match, ctx):
     bad = problem(s["path"])
     if bad:
         return f"📜 I can't run {k}. {bad}"
+    if ctx.auto:
+        return run_auto(k, ctx)
     if changed(s):
-        if ctx.auto:
-            return f"📜 {k} has changed since you added it, so I left it. Run it yourself once to say it's okay."
         return ctx.confirm(f"📜 {k} has changed since you last said it was okay. Run it anyway?", lambda: start(k, ctx, okay=True))
     if s.get("ask", True):
         return ctx.confirm(f"📜 Run {k}?", lambda: start(k, ctx))
+    return start(k, ctx)
+
+
+def run_auto(k, ctx):
+    """From a routine: nobody's there to ask, so only a script that's as it was when you added it."""
+    s = load(ctx).get(k)
+    if s and not problem(s["path"]) and changed(s):
+        return f"📜 {k} has changed since you added it, so I left it. Run it yourself once to say it's okay."
     return start(k, ctx)
 
 

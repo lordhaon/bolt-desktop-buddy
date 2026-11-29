@@ -67,6 +67,8 @@ object Prefs {
     var routines: String get() = str("routines", "[]"); set(v) = put("routines", v)
     var routinesArmed: String get() = str("routines_armed", ""); set(v) = put("routines_armed", v)
     var routineState: String get() = str("routine_state", "{}"); set(v) = put("routine_state", v)
+    /** Which signals used by routines were connected or in range when last checked (Signals). */
+    var signalState: String get() = str("signal_state", "{}"); set(v) = put("signal_state", v)
     var routineRan: String get() = str("routine_ran", "{}"); set(v) = put("routine_ran", v)
 
     // ---- updates from GitHub

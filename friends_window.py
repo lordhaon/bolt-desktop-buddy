@@ -72,7 +72,7 @@ class FriendsWindow(QDialog):
                 ("files", "Allow file requests", "Ask from your phone: \"find the insurance PDF and send it to me\".\n"
                                                  "Looks in Desktop, Documents, Downloads, Pictures and Videos only.\n"
                                                  "It can find and send, never change or delete."),
-                ("run", "Let it start things here", "Routines on your phone can run this PC's routines and open its shortcuts and apps,\n"
+                ("run", "Let it start things here", "Routines on your phone can run this PC's routines, open its shortcuts and apps, and run scripts you've ticked for it,\n"
                                                     "like when you get to work. Only things that are already on this PC.")):
             c = QCheckBox(text)
             c.setToolTip(tip)

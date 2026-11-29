@@ -13,6 +13,11 @@ object Parse {
     /** Might this be about a file on the PC? Only a first guess: the PC decides (filefind.py). */
     fun fileAsk(text: String) = ASK_FRONT.containsMatchIn(text.trim()) && ASK_FILE.containsMatchIn(text)
 
+    /** "What Wi-Fi is nearby", "scan for Bluetooth": show the signals around. */
+    fun signals(text: String) = Regex("^(?:please |can you )?(?:(?:scan|look|search)(?: for)?|show(?: me)?|find|what|which|list|any) (?:the |my |all )?(?:nearby |close )?" +
+        "(?:wi-?fi|bluetooth|signals|wireless)(?: (?:networks?|devices?|signals|and (?:wi-?fi|bluetooth)|is|are|there|around|near|nearby|by|me|here|in range))*\\W*$", RegexOption.IGNORE_CASE)
+        .containsMatchIn(text.trim())
+
     /** "That's all, thanks": the end of a voice chat. */
     fun goodbye(text: String, name: String = "Bolt"): Boolean {
         val t = text.lowercase().replace('’', '\'').replace(Regex("[,.!]"), " ").replace(Regex("\\s+"), " ").trim()

@@ -454,6 +454,9 @@ class RoutinesPage(Page):
         page = self.win.pages.get("Shortcuts")
         if page:
             stuff = [f"open {k}" for k in page.data()]
+        page = self.win.pages.get("Scripts")
+        if page and page.skill()[0]:
+            stuff = [f"run {k}" for k in page.data()] + stuff
         self.step.addItems(self.QUICK + stuff + [f"open {a['name']}" for a in self.bot.apps])
         self.step.setCurrentIndex(-1)
         self.fill_steps()
@@ -673,10 +676,14 @@ class ScriptsPage(Page):
         self.lay.addWidget(self.names, 1)
         self.about = label()
         self.lay.addWidget(self.about)
-        self.ask_first = QCheckBox("Ask me before running it")
-        self.ask_first.clicked.connect(self.set_ask)
+        self.ask_first = QCheckBox("Ask me before running it (routines never ask)")
+        self.ask_first.clicked.connect(lambda on: self.set_flag("ask", on))
         self.lay.addWidget(self.ask_first)
-        self.lay.addLayout(row(button("Add a script…", self.new, True), button("▶ Run", self.run), button("Open its folder", self.folder), None, button("Remove", self.drop)))
+        self.phone = QCheckBox("📱 Routines on my phone may run it")
+        self.phone.setToolTip("For a phone you've ticked \"Let it start things here\" for in Bot friends.")
+        self.phone.clicked.connect(lambda on: self.set_flag("phone", on))
+        self.lay.addWidget(self.phone)
+        self.lay.addLayout(row(button("Add a script…", self.new, True), button("▶ Run", self.run), button("Add to a routine…", self.to_routine), button("Its folder", self.folder), None, button("Remove", self.drop)))
         self.note = label()
         self.lay.addWidget(self.note)
 
@@ -702,6 +709,8 @@ class ScriptsPage(Page):
         s = self.data().get(self.current())
         self.ask_first.setEnabled(bool(s))
         self.ask_first.setChecked(bool(s and s.get("ask", True)))
+        self.phone.setEnabled(bool(s))
+        self.phone.setChecked(bool(s and s.get("phone")))
         if not s:
             return self.about.setText("No scripts yet.")
         bad = mod.problem(s["path"])
@@ -720,12 +729,27 @@ class ScriptsPage(Page):
         self.refresh(None if bad else re.sub(r"\s+script$", "", mod.norm(name)))
         self.note.setText(bad or f"Added. Say \"run {self.current()}\".")
 
-    def set_ask(self, on):
+    def set_flag(self, key, on):
         mod, ctx = self.skill()
         k, data = self.current(), self.data()
         if k in data:
-            data[k]["ask"] = bool(on)
+            data[k][key] = bool(on)
             mod._save(ctx, data)
+
+    def to_routine(self):
+        k, page = self.current(), self.win.pages["Routines"]
+        mod, _ = page.skill()
+        if not k or not mod:
+            return
+        data = page.data()
+        name, ok = QInputDialog.getItem(self, "Add to a routine", f"Which routine should run {k}?", list(data), 0, False)
+        if not ok or name not in data:
+            return
+        if len(data[name]) >= mod.MAX_STEPS:
+            return self.note.setText(f"That's the most steps a routine can have ({mod.MAX_STEPS}).")
+        data[name].append(f"run {k}")
+        page.save(data)
+        self.note.setText(f"\"{name}\" runs {k} now.")
 
     def run(self):
         mod, ctx = self.skill()

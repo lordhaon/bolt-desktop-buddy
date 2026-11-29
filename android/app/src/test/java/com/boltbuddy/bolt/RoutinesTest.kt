@@ -37,6 +37,36 @@ class RoutinesTest {
         assertFalse(Routines.shouldRun(w.copy(at = ""), false, true, 0, at(0, 8)))
     }
 
+    @Test fun signals() {
+        val r = Routine("a", "Car", listOf(Step("pc", "backup", "f", "script")), at = "bt", sk = "bt", sig = "AA:BB:CC:DD:EE:FF", sigName = "My car")
+        assertEquals(r, Routine.parse(JSONObject(r.json().toString())))
+        assertFalse(r.placed); assertEquals("bt:AA:BB:CC:DD:EE:FF", Signals.key(r)); assertEquals("🖥 PC: run the script backup", r.steps[0].label { "PC" })
+        val k = Signals.key(r)
+        assertTrue(Signals.shouldRun(r, k, false, true, 0, at(0, 8)))
+        assertFalse("already connected", Signals.shouldRun(r, k, true, true, 0, at(0, 8)))
+        assertFalse("disconnecting", Signals.shouldRun(r, k, true, false, 0, at(0, 8)))
+        assertFalse("another device", Signals.shouldRun(r, "bt:00", false, true, 0, at(0, 8)))
+        assertFalse("just ran", Signals.shouldRun(r, k, false, true, at(0, 7, 59).timeInMillis, at(0, 8)))
+        assertFalse("off", Signals.shouldRun(r.copy(on = false), k, false, true, 0, at(0, 8)))
+        assertFalse("wrong day", Signals.shouldRun(r.copy(days = "0000011"), k, false, true, 0, at(0, 8)))
+        assertFalse("not chosen", Signals.shouldRun(r.copy(sig = ""), "bt:", false, true, 0, at(0, 8)))
+        assertFalse("a place can't start it", Routines.shouldRun(r, true, false, 0, at(0, 8)))
+        val off = r.copy(at = "btoff"); assertTrue(Signals.shouldRun(off, k, true, false, 0, at(0, 8))); assertEquals("disconnected from My car", Signals.why(off))
+        val w = Routine("w", "Home", at = "gone", sk = "wifi", sig = "Home: 5G"); assertEquals("see:wifi:Home: 5G", Signals.key(w))
+        assertTrue(Signals.shouldRun(w, Signals.key(w), true, false, 0, at(0, 8))); assertFalse(Signals.shouldRun(w, Signals.key(w), false, true, 0, at(0, 8)))
+        assertEquals("", Signals.key(Routine("p", "P", at = "arrive", sig = "x")))
+        assertEquals("", Routine.parse(JSONObject("""{"id":"x","name":"a","at":"bt","sk":"zap"}"""))!!.sk)
+        assertEquals("Home", Signals.tidy("\"Home\"")); assertEquals("", Signals.tidy("<unknown ssid>")); assertEquals("", Signals.tidy(null))
+        assertEquals(4, Signals.bars(-40)); assertEquals(0, Signals.bars(-99)); assertEquals("▮▮▯▯", Signals.meter(-70))
+        assertEquals(true, Signals.changesAddress("4A:00:00:00:00:00", 1)); assertEquals(false, Signals.changesAddress("C1:00:00:00:00:00", 1))
+        assertEquals(false, Signals.changesAddress("4A:00:00:00:00:00", 0)); assertNull(Signals.changesAddress("4A:00:00:00:00:00", null))
+    }
+
+    @Test fun askingForSignals() {
+        for (t in listOf("what wifi is nearby", "scan for Bluetooth devices", "show me nearby signals", "what Bluetooth devices are around?", "find wi-fi networks", "show wifi and bluetooth")) assertTrue(t, Parse.signals(t))
+        for (t in listOf("what is wifi", "why is my wifi slow", "turn off the bluetooth", "find my wifi password", "what wifi should I buy", "show me the weather")) assertFalse(t, Parse.signals(t))
+    }
+
     @Test fun byName() {
         val list = listOf(Routine("a", "Work"), Routine("b", "Movie time"))
         for ((t, id) in listOf("work" to "a", "Run my work routine" to "a", "movie time, Bolt!" to "b", "Hey Bolt, start movie time" to "b", "do the work routine" to "a"))

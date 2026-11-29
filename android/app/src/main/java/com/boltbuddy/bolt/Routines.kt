@@ -26,7 +26,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** One thing a routine does. k: say, weather, reminders, message (f = friend), app (v = package), pc (f = which PC, p = routine | shortcut | app). */
+/** One thing a routine does. k: say, weather, reminders, message (f = friend), app (v = package), pc (f = which PC, p = routine | shortcut | app | script). */
 data class Step(val k: String, val v: String = "", val f: String = "", val p: String = "", val n: String = "") {
     fun json(): JSONObject = JSONObject().put("k", k).put("v", v).put("f", f).put("p", p).put("n", n)
 
@@ -36,25 +36,28 @@ data class Step(val k: String, val v: String = "", val f: String = "", val p: St
         "reminders" -> "⏰ Read today's reminders"
         "message" -> "✉ Tell ${friend(f)} \"$v\""
         "app" -> "📱 Open $n on this phone"
-        "pc" -> "🖥 ${friend(f)}: " + if (p == "routine") "run $v" else "open $v"
+        "pc" -> "🖥 ${friend(f)}: " + when (p) { "routine" -> "run $v"; "script" -> "run the script $v"; else -> "open $v" }
         else -> k
     }
 
     companion object {
         val KINDS = listOf("say", "weather", "reminders", "message", "app", "pc")
         fun parse(o: JSONObject): Step? = Step(o.optString("k"), o.optString("v").take(1000), o.optString("f"), o.optString("p"), o.optString("n").take(80))
-            .takeIf { it.k in KINDS && (it.k != "pc" || it.p in listOf("routine", "shortcut", "app")) }
+            .takeIf { it.k in KINDS && (it.k != "pc" || it.p in listOf("routine", "shortcut", "app", "script")) }
     }
 }
 
-/** A routine. `at`: "" (only when asked), "arrive" or "leave". days: Monday first. from/to: minutes of the day, the same = all day. */
+/** A routine. `at`: "" (only when asked), "arrive" or "leave" (a place), "wifi", "wifioff", "bt" or "btoff" (connecting), "see" or "gone" (in range).
+ *  sk: "wifi" or "bt", sig: the network's name or the device's address. days: Monday first. from/to: minutes of the day, the same = all day. */
 data class Routine(val id: String, val name: String, val steps: List<Step> = emptyList(), val on: Boolean = true, val at: String = "",
                    val lat: Double = 0.0, val lon: Double = 0.0, val place: String = "", val radius: Int = 200,
-                   val days: String = "1111111", val from: Int = 0, val to: Int = 0) {
+                   val days: String = "1111111", val from: Int = 0, val to: Int = 0, val sk: String = "", val sig: String = "", val sigName: String = "") {
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("on", on).put("at", at).put("lat", lat).put("lon", lon).put("place", place)
-        .put("radius", radius).put("days", days).put("from", from).put("to", to).put("steps", JSONArray(steps.map { it.json() }))
+        .put("radius", radius).put("days", days).put("from", from).put("to", to).put("sk", sk).put("sig", sig).put("sigName", sigName).put("steps", JSONArray(steps.map { it.json() }))
 
-    val placed get() = at.isNotEmpty() && (lat != 0.0 || lon != 0.0)
+    val bySignal get() = at in SIGNALS
+    val signalled get() = bySignal && sig.isNotEmpty()
+    val placed get() = (at == "arrive" || at == "leave") && (lat != 0.0 || lon != 0.0)
 
     /** May it start by itself at this time? */
     fun allowed(now: Calendar): Boolean {
@@ -66,14 +69,17 @@ data class Routine(val id: String, val name: String, val steps: List<Step> = emp
     }
 
     companion object {
+        val SIGNALS = listOf("wifi", "wifioff", "bt", "btoff", "see", "gone")
+
         fun parse(o: JSONObject): Routine? {
             val id = o.optString("id"); val name = o.optString("name").trim().take(40)
             if (id.isEmpty() || name.isEmpty()) return null
             val st = o.optJSONArray("steps") ?: JSONArray()
             return Routine(id, name, (0 until st.length()).mapNotNull { i -> st.optJSONObject(i)?.let { Step.parse(it) } }, o.optBoolean("on", true),
-                o.optString("at").takeIf { it == "arrive" || it == "leave" } ?: "", o.optDouble("lat", 0.0), o.optDouble("lon", 0.0), o.optString("place"),
+                o.optString("at").takeIf { it == "arrive" || it == "leave" || it in SIGNALS } ?: "", o.optDouble("lat", 0.0), o.optDouble("lon", 0.0), o.optString("place"),
                 o.optInt("radius", 200).coerceIn(100, 2000), o.optString("days").takeIf { Regex("[01]{7}").matches(it) } ?: "1111111",
-                o.optInt("from").coerceIn(0, 1439), o.optInt("to").coerceIn(0, 1439))
+                o.optInt("from").coerceIn(0, 1439), o.optInt("to").coerceIn(0, 1439),
+                o.optString("sk").takeIf { it == "wifi" || it == "bt" } ?: "", o.optString("sig").take(80), o.optString("sigName").take(80))
         }
     }
 }
@@ -119,6 +125,7 @@ object Routines {
     @SuppressLint("MissingPermission")
     fun arm(ctx: Context) {
         val app = ctx.applicationContext
+        Signals.arm(app)
         val lm = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val want = all().filter { it.on && it.placed }
         for (id in Prefs.routinesArmed.split(" ").filter { it.isNotEmpty() })
@@ -140,7 +147,7 @@ object Routines {
 
     /** Whether a routine should start, given what was known before. Pure, so it can be tested. */
     fun shouldRun(r: Routine, wasInside: Boolean, entering: Boolean, lastRun: Long, now: Calendar) =
-        r.on && wasInside != entering && (r.at == "arrive") == entering && r.at.isNotEmpty() &&
+        r.on && !r.bySignal && wasInside != entering && (r.at == "arrive") == entering && r.at.isNotEmpty() &&
             (now.timeInMillis - lastRun > COOL_DOWN || lastRun > now.timeInMillis) && r.allowed(now)
 
     /** Android says you've arrived at or left a routine's place. */
@@ -273,6 +280,7 @@ object Routines {
 class RoutineReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
         Prefs.init(ctx)
+        if (i.data?.schemeSpecificPart == "ble") return Signals.bleSeen(ctx, i)
         val id = i.data?.schemeSpecificPart?.removePrefix("routine/") ?: return
         if (!i.hasExtra(LocationManager.KEY_PROXIMITY_ENTERING)) return
         Routines.crossed(ctx, id, i.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, false))

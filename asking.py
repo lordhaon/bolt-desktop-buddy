@@ -3,9 +3,10 @@
 Both are off until you tick them for a device in the friends list, and only a device you share the bot with can have them.
   POST /ask    sealed {text}   -> {handled, say?, files?: [{token, name, folder, size, when, private}]}
   POST /fetch  sealed {token}  -> the file, in sealed frames like an upload
-  POST /run    sealed {list}   -> {ok, routines, shortcuts, apps}: the names of what it may start here
-               sealed {id, name, why, do: [{k: routine | shortcut | app, n: name}]} -> {ok, missing?}
+  POST /run    sealed {list}   -> {ok, routines, shortcuts, apps, scripts}: the names of what it may start here
+               sealed {id, name, why, do: [{k: routine | shortcut | app | script, n: name}]} -> {ok, missing?}
 Starting things has its own tick. Only names that already exist on this PC can be started: a phone can't send commands or make new ones.
+Scripts need a tick of their own as well, one by one (Menu, Scripts).
 A file can only be fetched with a token from a search result, by the device that asked, within 10 minutes, unchanged.
 It can find and hand over, nothing else. What was handed over is listed in file_requests.json.
 """
@@ -99,12 +100,15 @@ class AskingMixin:
         return (sk.module, SkillContext(self.skill_mgr, sk, auto=True)) if sk else (None, None)
 
     def startable(self):
-        """What a phone may start here, by name: {"routine" | "shortcut" | "app": {name: how}}."""
-        out = {"routine": {}, "shortcut": {}, "app": {a["name"]: a for a in list(self.apps or [])}}
+        """What a phone may start here, by name: {"routine" | "shortcut" | "app" | "script": {name: how}}."""
+        out = {"routine": {}, "shortcut": {}, "app": {a["name"]: a for a in list(self.apps or [])}, "script": {}}
         for kind, key in (("routine", "routines"), ("shortcut", "my_stuff")):
             mod, ctx = self._mine(key)
             if mod:
                 out[kind] = {k: v for k, v in mod.load(ctx).items() if v}
+        mod, ctx = self._mine("scripts")
+        if mod:
+            out["script"] = {k: v for k, v in mod.load(ctx).items() if v.get("phone")}
         return out
 
     def answer_run(self, fid, obj):
@@ -113,7 +117,7 @@ class AskingMixin:
         have = self.startable()
         if obj.get("list"):
             return {"ok": True, "routines": list(have["routine"])[:100], "shortcuts": list(have["shortcut"])[:100],
-                    "apps": sorted(have["app"], key=str.lower)[:600]}
+                    "apps": sorted(have["app"], key=str.lower)[:600], "scripts": list(have["script"])[:100]}
         do = [(str(x.get("k")), str(x.get("n"))) for x in (obj.get("do") or [])[:MAX_DO] if isinstance(x, dict)]
         found = [(k, n) for k, n in do if n in have.get(k, {})]
         missing = [n[:60] for k, n in do if n not in have.get(k, {})]
@@ -139,6 +143,9 @@ class AskingMixin:
                     ok, bad = mod.launch(n, ctx, mod.load(ctx))
                     opened += ok
                     said += [f"I couldn't open {b}." for b in bad]
+                elif kind == "script":
+                    mod, ctx = self._mine("scripts")
+                    said.append(mod.run_auto(n, ctx))
                 else:
                     mod, ctx = self._mine("routines")
                     said.append(mod.run_steps(n, mod.load(ctx), ctx))

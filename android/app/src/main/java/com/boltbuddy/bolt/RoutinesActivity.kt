@@ -34,7 +34,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-/** Make and change routines: what to do, and whether to start when you arrive somewhere or leave. */
+/** Make and change routines: what to do, and whether to start by itself: at a place, or with a Wi-Fi or Bluetooth signal. */
 class RoutinesActivity : Activity() {
     private lateinit var col: LinearLayout
     private lateinit var scroll: ScrollView
@@ -44,6 +44,7 @@ class RoutinesActivity : Activity() {
     private var placeBox: EditText? = null
     private var afterFine: (() -> Unit)? = null
     private var saveAfter = false
+    private var near = false                      // the signal being chosen is in range right now
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -64,6 +65,12 @@ class RoutinesActivity : Activity() {
         window.statusBarColor = Theme.bg; window.navigationBarColor = Theme.bg
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         edit = b?.getString("edit")?.let { try { Routine.parse(JSONObject(it)) } catch (_: Exception) { null } }
+        if (b == null && intent.hasExtra("sig")) {              // from Nearby signals
+            near = intent.getBooleanExtra("near", false)
+            blank = Routine(SyncCore.newId(), "", at = intent.getStringExtra("at") ?: "", sk = intent.getStringExtra("sk") ?: "", sig = intent.getStringExtra("sig") ?: "",
+                sigName = intent.getStringExtra("name") ?: "")
+            edit = blank
+        }
         Thread { try { FriendsActivity.ensureService(this) } catch (_: Exception) {}; main.post { if (edit == null) show() } }.start()
         show()
     }
@@ -116,7 +123,7 @@ class RoutinesActivity : Activity() {
     // ------------------------------------------------------------ the list
     private fun list() {
         col.addView(label("📋 Routines", 22f, Color.WHITE, true))
-        col.addView(label("Several things in one go. Say its name, tap Run, or have it start when you arrive somewhere or leave. A routine can open apps on your PC too.", 14f, Theme.muted))
+        col.addView(label("Several things in one go. Say its name, tap Run, or have it start by itself: at a place, or with a Wi-Fi network or Bluetooth device. A routine can open apps and run scripts on your PC too.", 14f, Theme.muted))
         val all = Routines.all()
         if (all.any { it.on && it.placed } && !Routines.mayWatch(this)) {
             col.addView(label("⚠ ${Prefs.name} can't tell when you arrive or leave yet.", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
@@ -125,6 +132,15 @@ class RoutinesActivity : Activity() {
         val lm = getSystemService(LOCATION_SERVICE) as LocationManager
         if (all.any { it.on && it.placed } && Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled)
             col.addView(label("⚠ The phone's Location is off, so places won't work.", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
+        val sigs = all.filter { it.on && it.signalled }
+        if (sigs.any { !Signals.may(this, it) }) {
+            col.addView(label("⚠ Android hasn't allowed ${Prefs.name} to notice some of these signals yet.", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
+            col.addView(button("Allow", true) { permissions(sigs.filter { !Signals.may(this, it) }) { Routines.arm(this); show() } })
+        }
+        if (sigs.any { !it.at.startsWith("bt") } && !Prefs.running)
+            col.addView(label("⚠ ${Prefs.name} has to be running to notice Wi-Fi, or what's in range. Start him from the app.", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
+        if (Signals.problem.isNotEmpty() && sigs.any { it.sk == "bt" && (it.at == "see" || it.at == "gone") })
+            col.addView(label("⚠ ${Signals.problem}", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
         for (r in all) {
             val c = card()
             (c.layoutParams as LinearLayout.LayoutParams).topMargin = dp(8)
@@ -145,6 +161,7 @@ class RoutinesActivity : Activity() {
         col.addView(button("＋ New routine", true) {
             blank = Routine(SyncCore.newId(), "", at = "arrive", on = true); edit = blank; show(); scroll.scrollTo(0, 0)
         })
+        col.addView(button("📡 Nearby signals") { startActivity(Intent(this, SignalsActivity::class.java)) })
     }
 
     private fun clock(m: Int) = String.format(Locale.US, "%d:%02d %s", (m / 60 + 11) % 12 + 1, m % 60, if (m < 720) "AM" else "PM")
@@ -153,7 +170,18 @@ class RoutinesActivity : Activity() {
         if (r.at.isEmpty()) return "When you ask"
         val d = when (r.days) { "1111111" -> ""; "1111100" -> ", weekdays"; "0000011" -> ", weekends"
             else -> ", " + listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").filterIndexed { i, _ -> r.days[i] == '1' }.joinToString(" ") }
-        return (if (r.at == "arrive") "📍 When you arrive at " else "🚗 When you leave ") + r.place.ifEmpty { "(no place yet)" } + d +
+        val n = r.sigName.ifEmpty { r.sig }.ifEmpty { "(not chosen yet)" }
+        val what = when (r.at) {
+            "arrive" -> "📍 When you arrive at " + r.place.ifEmpty { "(no place yet)" }
+            "leave" -> "🚗 When you leave " + r.place.ifEmpty { "(no place yet)" }
+            "wifi" -> "📶 When you connect to $n"
+            "wifioff" -> "📶 When you disconnect from $n"
+            "bt" -> "🔵 When $n connects"
+            "btoff" -> "🔵 When $n disconnects"
+            "see" -> "📡 When $n is in range"
+            else -> "📡 When $n goes out of range"
+        }
+        return what + d +
             if (r.from == r.to) "" else ", ${clock(r.from)} to ${clock(r.to)}"
     }
 
@@ -172,7 +200,23 @@ class RoutinesActivity : Activity() {
         head("When")
         val kinds = listOf("arrive" to "📍 I arrive", "leave" to "🚗 I leave", "" to "Only when I ask")
         col.addView(row(*kinds.map { (k, t) -> button(t, go = r.at == k) { keep(); edit = edit!!.copy(at = k); show() } as View }.toTypedArray()))
-        if (r.at.isNotEmpty()) {
+        fun signal(sk: String, at: String) { keep(); val e = edit!!; edit = if (e.sk == sk && (sk == "wifi" || (e.at in RANGE) == (at in RANGE))) e.copy(at = at) else e.copy(at = at, sk = sk, sig = "", sigName = ""); show() }
+        col.addView(row(button("📶 Wi-Fi", go = r.bySignal && r.sk == "wifi") { signal("wifi", "wifi") }, button("🔵 Bluetooth", go = r.bySignal && r.sk == "bt") { signal("bt", "bt") }))
+        if (r.bySignal) {
+            val (on, off) = if (r.sk == "wifi") "wifi" to "wifioff" else "bt" to "btoff"
+            col.addView(row(button("Connects", go = r.at == on) { signal(r.sk, on) }, button("Disconnects", go = r.at == off) { signal(r.sk, off) }))
+            col.addView(row(button("Comes in range", go = r.at == "see") { signal(r.sk, "see") }, button("Goes out of range", go = r.at == "gone") { signal(r.sk, "gone") }))
+            val range = r.at == "see" || r.at == "gone"
+            col.addView(label(if (r.sig.isEmpty()) "Which one?" else r.sigName.ifEmpty { r.sig } + if (r.sk == "bt") "  (${r.sig.takeLast(5)})" else "", 15f, if (r.sig.isEmpty()) Theme.muted else Color.WHITE).apply { setPadding(0, dp(8), 0, 0) })
+            val choose = button("Choose…", go = r.sig.isEmpty()) {
+                keep()
+                @Suppress("DEPRECATION") startActivityForResult(Intent(this, SignalsActivity::class.java).putExtra("pick", if (r.sk == "wifi") "wifi" else if (range) "seebt" else "bt"), REQ_PICK)
+            }
+            if (r.sk == "wifi") col.addView(row(choose, button("Type its name") { ask("The Wi-Fi's name", "Exactly as it's shown", r.sig) { t -> near = false; keep(); edit = edit!!.copy(sig = t.take(32), sigName = t.take(32)); show() } }))
+            else col.addView(row(choose))
+            if (range) col.addView(label("This can take a few minutes to notice. Signals can be faked, so don't start anything private with one.", 13f, Theme.muted))
+        }
+        if (r.at.isNotEmpty() && !r.bySignal) {
             if (r.lat == 0.0 && r.lon == 0.0) col.addView(label("Where? Go there and tap the first button, or find it by address.", 14f, Theme.muted))
             else {
                 placeBox = EditText(this).apply { setText(r.place); hint = "What you call it, e.g. Work"; setSingleLine() }.also { col.addView(it) }
@@ -181,6 +225,8 @@ class RoutinesActivity : Activity() {
             col.addView(row(button("Where I am now") { hereNow() }, button("Find an address") { ask("Address or place", "123 Main St, Tifton GA") { address(it) } }))
             col.addView(label("How close counts", 14f).apply { setPadding(0, dp(8), 0, 0) })
             col.addView(row(*listOf(100, 200, 400, 1000).map { m -> button(if (m < 1000) "$m m" else "1 km", go = r.radius == m) { keep(); edit = edit!!.copy(radius = m); show() } as View }.toTypedArray()))
+        }
+        if (r.at.isNotEmpty()) {
             col.addView(label("Days", 14f).apply { setPadding(0, dp(8), 0, 0) })
             col.addView(row(*"MTWTFSS".mapIndexed { i, ch -> button(ch.toString(), go = r.days[i] == '1') {
                 keep(); val d = edit!!.days.toCharArray().also { it[i] = if (it[i] == '1') '0' else '1' }.concatToString()
@@ -247,7 +293,7 @@ class RoutinesActivity : Activity() {
                 if (o == null || !o.optBoolean("ok")) return@post say(Routines.problem(o?.optString("error") ?: res.exceptionOrNull()?.message ?: "", who))
                 fun names(k: String) = o.optJSONArray(k)?.let { a: JSONArray -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
                 val rows = names("routines").map { "📋 Run $it" to Step("pc", it, fid, "routine") } + names("shortcuts").map { "📌 Open $it" to Step("pc", it, fid, "shortcut") } +
-                    names("apps").map { "🖥 Open $it" to Step("pc", it, fid, "app") }
+                    names("scripts").map { "📜 Run the script $it" to Step("pc", it, fid, "script") } + names("apps").map { "🖥 Open $it" to Step("pc", it, fid, "app") }
                 if (rows.isEmpty()) say("$who has nothing to open yet.") else pick("On $who", rows)
             }
         }.start()
@@ -320,12 +366,34 @@ class RoutinesActivity : Activity() {
         }.start()
     }
 
+    /** What Android wants asked before it'll let us notice these signals. */
+    private fun permissions(rs: List<Routine>, then: () -> Unit) {
+        val keys = rs.map { Signals.key(it) }
+        val bt = if (Build.VERSION.SDK_INT < 31) emptyList() else listOfNotNull(
+            Manifest.permission.BLUETOOTH_CONNECT.takeIf { keys.any { "bt:" in it } }, Manifest.permission.BLUETOOTH_SCAN.takeIf { keys.any { it.startsWith("see:bt:") } })
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val place = keys.any { it.startsWith("wifi:") || it.startsWith("see:wifi:") || (it.startsWith("see:bt:") && Build.VERSION.SDK_INT < 31) }
+        val rest = { if (place) permissions(then) else then() }
+        if (bt.isEmpty()) return rest()
+        afterFine = rest
+        requestPermissions(bt.toTypedArray(), REQ_BT)
+    }
+
+    @Deprecated("the plain way")
+    override fun onActivityResult(code: Int, res: Int, i: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(code, res, i)
+        if (code != REQ_PICK || res != RESULT_OK || i == null || edit == null) return
+        near = i.getBooleanExtra("near", false)
+        edit = edit!!.copy(sk = i.getStringExtra("sk") ?: "", sig = i.getStringExtra("sig") ?: "", sigName = i.getStringExtra("name") ?: "")
+        show()
+    }
+
     /** Exact location first, then "all the time": Android wants them asked separately. */
     private fun permissions(then: () -> Unit) = fine {
         if (Routines.mayWatch(this) || Build.VERSION.SDK_INT < 29) then()
         else AlertDialog.Builder(this).setTitle("One more step")
-            .setMessage("To notice when you arrive or leave while the app is closed, Android needs location set to \"Allow all the time\".\n\n" +
-                "${Prefs.name} only compares where you are with your routines' places. It stays on this phone.")
+            .setMessage("To notice places and Wi-Fi while the app is closed, Android needs location set to \"Allow all the time\" (it counts Wi-Fi names as location).\n\n" +
+                "${Prefs.name} only compares them with your routines. It stays on this phone.")
             .setPositiveButton("Continue") { _, _ -> afterFine = then; requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_ALWAYS) }
             .setNegativeButton("Not now") { _, _ -> then() }.show()
     }
@@ -333,9 +401,9 @@ class RoutinesActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, got: IntArray) {
         super.onRequestPermissionsResult(code, perms, got)
         val then = afterFine ?: return
-        if (code != REQ_FINE && code != REQ_ALWAYS) return
+        if (code != REQ_FINE && code != REQ_ALWAYS && code != REQ_BT) return
         afterFine = null
-        if (code == REQ_ALWAYS || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) then()
+        if (code == REQ_ALWAYS || code == REQ_BT || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) then()
         else if (saveAfter) { saveAfter = false; finishSave() }
         else say("That needs precise location. You can allow it in the phone's Settings → Apps → Bolt → Permissions → Location, or find the place by address.")
     }
@@ -347,6 +415,8 @@ class RoutinesActivity : Activity() {
             r.name.isEmpty() -> say("Give it a name first.")
             Routines.all().any { it.id != r.id && it.name.equals(r.name, true) } -> say("You already have a routine called ${r.name}.")
             r.steps.isEmpty() -> say("Add something for it to do first.")
+            r.bySignal && !r.signalled -> say(if (r.sk == "wifi") "Choose the Wi-Fi first." else "Choose the Bluetooth device first.")
+            r.signalled -> { saveAfter = true; permissions(listOf(r)) { saveAfter = false; finishSave() } }
             r.at.isNotEmpty() && !r.placed -> say("Choose the place first.")
             r.at.isEmpty() -> finishSave()
             else -> { saveAfter = true; permissions { saveAfter = false; finishSave() } }
@@ -359,6 +429,11 @@ class RoutinesActivity : Activity() {
         Routines.put(r)
         edit = null
         show()
+        if (r.signalled) {
+            if (old == null || Signals.key(old) != Signals.key(r)) Signals.baseline(this, r, near)
+            Routines.arm(this)
+            return toast(if (Signals.may(this, r)) "Saved." else "Saved. It can't start by itself until Android allows it.")
+        }
         if (!r.placed) return Routines.arm(this)
         if (!Routines.mayWatch(this)) return toast("Saved. It can't start by itself until location is allowed all the time.")
         // If you're there already, "arrive" waits until you've left and come back.
@@ -369,5 +444,6 @@ class RoutinesActivity : Activity() {
         toast("Saved.")
     }
 
-    companion object { private const val REQ_FINE = 51; private const val REQ_ALWAYS = 52 }
+    companion object { private const val REQ_FINE = 51; private const val REQ_ALWAYS = 52; private const val REQ_BT = 53; private const val REQ_PICK = 54
+        private val RANGE = listOf("see", "gone") }
 }

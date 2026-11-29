@@ -24,11 +24,19 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- nearby signals, and routines that start with them: asked for only when you use those. Not used to work out where you are. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
     <queries>
         <!-- routines: "open an app" -->
@@ -120,6 +128,7 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:label="Routines" />
+        <activity android:name=".SignalsActivity" android:exported="false" android:label="Nearby signals" />
         <activity android:name=".SettingsActivity" android:exported="false" android:label="Settings" />
         <activity
             android:name=".GameActivity"
@@ -170,6 +179,13 @@
         </service>
 
         <receiver android:name=".RoutineReceiver" android:exported="false" />
+        <!-- only Android may send these two, but they come from its Bluetooth app, so this has to be exported -->
+        <receiver android:name=".SignalReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".BootReceiver"
