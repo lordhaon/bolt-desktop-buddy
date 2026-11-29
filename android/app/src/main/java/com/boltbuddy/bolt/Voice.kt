@@ -2,8 +2,12 @@ package com.boltbuddy.bolt
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.io.File
@@ -36,6 +40,14 @@ object Voice {
         private set
     private val queued = AtomicInteger()
     private var failed = false
+    private var app: Context? = null
+    /** Voice chat: play everything ourselves instead of leaving it to the voice engine, and hold the sound while talking. */
+    @Volatile var chatting = false
+    /** Why the last thing couldn't be said, for the voice chat to show. */
+    @Volatile var problem: String? = null
+    /** How many things he's been asked to say. */
+    var said = 0
+        private set
     /** Talking, or about to. */
     val busy get() = speaking || queued.get() > 0 || (!failed && pending.isNotEmpty())
 
@@ -45,10 +57,12 @@ object Voice {
 
     fun init(ctx: Context) {
         if (tts != null) return
+        app = ctx.applicationContext
         cacheDir = ctx.applicationContext.cacheDir
         tts = TextToSpeech(ctx.applicationContext) { status ->
             ready = status == TextToSpeech.SUCCESS
             failed = !ready
+            if (failed) problem = "the phone's voice engine didn't start"
             if (ready) {
                 tts?.language = Locale.getDefault()
                 applySettings()
@@ -57,6 +71,7 @@ object Voice {
                     override fun onDone(id: String?) { id?.let { done.remove(it)?.countDown() }; if (id?.startsWith("live") == true) speaking = false }
                     override fun onStop(id: String?, interrupted: Boolean) { id?.let { done.remove(it)?.countDown() }; if (id?.startsWith("live") == true) speaking = false }
                     @Deprecated("old API") override fun onError(id: String?) { id?.let { done.remove(it)?.countDown() }; speaking = false }
+                    override fun onError(id: String?, code: Int) { problem = "voice engine error $code"; id?.let { done.remove(it)?.countDown() }; speaking = false }
                 })
                 pending.forEach { say(it) }
                 pending.clear()
@@ -82,10 +97,15 @@ object Voice {
     }
 
     fun say(text: String) {
+        said++
         if (!Prefs.voiceOn) return
         val clean = text.replace(Regex("[\\p{So}\\p{Cn}*_#`]"), "").trim()
         if (clean.isEmpty()) return
-        if (!ready) { pending.add(clean); return }
+        problem = null
+        if (!ready) {
+            if (failed) problem = "the phone's voice engine didn't start" else pending.add(clean)
+            return
+        }
         val g = gen
         queued.incrementAndGet()
         worker.execute { try { if (g == gen) speakRobot(clean, g) } finally { queued.decrementAndGet() } }
@@ -104,9 +124,10 @@ object Voice {
     private fun speakRobot(text: String, g: Int) {
         val t = tts ?: return
         val amount = if (Robot.isPet(Prefs.look)) 0f else Prefs.robot     // animals always use a plain voice, like the PC
-        if (amount <= 0f) return live(t, text)
+        if (amount <= 0f && !chatting) return live(t, text)
         val id = "file${System.nanoTime()}"
         val f = File(cacheDir, "say.wav")
+        try { f.delete() } catch (_: Exception) {}       // never play an old one by mistake
         val latch = CountDownLatch(1)
         done[id] = latch
         if (t.synthesizeToFile(text, null, f, id) != TextToSpeech.SUCCESS) {
@@ -118,13 +139,21 @@ object Voice {
         val wav = try { readWav(f) } catch (_: Exception) { null }
         if (wav == null) return live(t, text)
         val (rate, pcm) = wav
-        robotize(pcm, rate, amount)
-        play(pcm, rate, g)
+        if (amount > 0f) robotize(pcm, rate, amount)
+        val audio = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val focus = if (!chatting) null else AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setOnAudioFocusChangeListener({ }, Handler(Looper.getMainLooper())).build()
+        focus?.let { audio?.requestAudioFocus(it) }
+        try { play(pcm, rate, g) } finally { focus?.let { audio?.abandonAudioFocusRequest(it) } }
     }
 
     private fun live(t: TextToSpeech, text: String) {
         speaking = true
-        if (t.speak(text, TextToSpeech.QUEUE_ADD, null, "live${System.nanoTime()}") != TextToSpeech.SUCCESS) speaking = false
+        if (t.speak(text, TextToSpeech.QUEUE_ADD, null, "live${System.nanoTime()}") != TextToSpeech.SUCCESS) {
+            speaking = false
+            problem = "the voice engine isn't answering"
+        }
     }
 
     /** Returns (sample rate, 16-bit mono samples). */
@@ -189,7 +218,8 @@ object Voice {
             }
             // wait for the tail of the buffer to finish playing
             while (g == gen && tr.playbackHeadPosition < off) Thread.sleep(20)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            problem = "the sound wouldn't play (${e.javaClass.simpleName})"
         } finally {
             try { tr.stop() } catch (_: Exception) {}
             tr.release()

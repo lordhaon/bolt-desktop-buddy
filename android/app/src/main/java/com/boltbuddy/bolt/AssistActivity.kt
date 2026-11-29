@@ -45,6 +45,9 @@ class AssistActivity : Activity() {
     private var rec: SpeechRecognizer? = null
     private var turn = 0                         // callbacks from an older recogniser are ignored
     private var retries = 0
+    private var hot = false                      // the recogniser is running
+    private var answeredAt = 0L
+    private var saidBefore = 0
     private var front = false
     private var wanted = true                    // start listening as soon as he's on screen
     private var asking = false                   // Android's microphone question is up
@@ -92,8 +95,7 @@ class AssistActivity : Activity() {
         super.onResume()
         front = true
         BoltService.instance?.setChatOpen(true)
-        @Suppress("DEPRECATION")
-        audio.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)     // music waits
+        Voice.chatting = true
         main.removeCallbacks(tick); main.post(tick)
     }
 
@@ -103,8 +105,7 @@ class AssistActivity : Activity() {
         main.removeCallbacks(tick)
         if (st == St.LISTENING) quiet("Tap the mic to talk.")
         else if (st == St.WORKING) quiet("Tap the mic to talk.")
-        @Suppress("DEPRECATION")
-        audio.abandonAudioFocus(null)
+        Voice.chatting = false
         BoltService.instance?.setChatOpen(false)
         if (isFinishing) Voice.stop()
         super.onPause()
@@ -113,6 +114,8 @@ class AssistActivity : Activity() {
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         drop()
+        try { rec?.destroy() } catch (_: Exception) {}
+        rec = null
         super.onDestroy()
     }
 
@@ -134,11 +137,24 @@ class AssistActivity : Activity() {
                 if (wanted) { wanted = false; listen() }
                 else if (st == St.WORKING && !chat.busy && !Voice.busy) {        // he's answered
                     if (leaving) return finish()
-                    if (Prefs.voiceOn) listen() else quiet("Tap the mic to talk.")       // muted: you need time to read
-                } else if (st == St.WORKING) status.text = if (chat.busy) "Thinking…" else ""
+                    val p = silent()
+                    if (p != null) quiet(p)                                  // you need time to read it
+                    else if (answeredAt == 0L) answeredAt = System.currentTimeMillis()
+                    else if (System.currentTimeMillis() - answeredAt > 400) listen()
+                } else if (st == St.WORKING) { answeredAt = 0L; status.text = if (chat.busy) "Thinking…" else "Talking… tap the mic to cut in." }
             }
             main.postDelayed(this, 80)
         }
+    }
+
+    /** Why you couldn't hear him, if you couldn't. */
+    private fun silent(): String? = when {
+        !Prefs.voiceOn -> "\"Talk out loud\" is off in ${Prefs.name}'s settings. Tap the mic to talk."
+        Voice.said == saidBefore -> "I had nothing to say out loud for that one. Tap the mic to talk."
+        Voice.problem != null -> "I couldn't say that out loud: ${Voice.problem}. Tap the mic to talk."
+        audio.isStreamMute(AudioManager.STREAM_MUSIC) || audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 ->
+            "Your media volume is off, so you can't hear me. Turn it up, then tap the mic."
+        else -> null
     }
 
     private fun tapped() {
@@ -163,7 +179,7 @@ class AssistActivity : Activity() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) return popup()
         drop()
         val me = turn
-        val r = try { SpeechRecognizer.createSpeechRecognizer(this) } catch (_: Exception) { return popup() }
+        val r = rec ?: try { SpeechRecognizer.createSpeechRecognizer(this) } catch (_: Exception) { return popup() }
         rec = r
         r.setRecognitionListener(object : RecognitionListener {
             private fun old() = me != turn
@@ -176,11 +192,11 @@ class AssistActivity : Activity() {
             override fun onPartialResults(p: Bundle?) { if (!old()) best(p)?.let { status.text = it } }
             override fun onResults(p: Bundle?) {
                 if (old()) return
-                drop()
+                hot = false; drop()
                 val t = best(p)
                 if (t == null) quiet(NOTHING) else heard(t)
             }
-            override fun onError(code: Int) { if (!old()) { drop(); failed(code) } }
+            override fun onError(code: Int) { if (!old()) { hot = false; drop(); failed(code) } }
         })
         st = St.LISTENING
         status.text = "Listening…"
@@ -189,6 +205,7 @@ class AssistActivity : Activity() {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+        hot = true
         try { r.startListening(i) } catch (_: Exception) { popup() }
     }
 
@@ -199,6 +216,8 @@ class AssistActivity : Activity() {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> quiet(NOTHING)
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT ->
                 if (retries++ < 2) {
+                    try { rec?.destroy() } catch (_: Exception) {}
+                    rec = null
                     quiet("Listening…")
                     val me = turn
                     main.postDelayed({ if (me == turn && !leaving) listen() }, 350)
@@ -221,6 +240,9 @@ class AssistActivity : Activity() {
 
     private fun heard(text: String) {
         st = St.WORKING
+        answeredAt = 0L
+        Voice.problem = null
+        saidBefore = Voice.said
         mic.text = "🎙  Talk"
         if (Parse.goodbye(text, Prefs.name) && !chat.awaiting()) {
             leaving = true
@@ -238,8 +260,8 @@ class AssistActivity : Activity() {
     private fun drop() {
         turn++
         buddy.level = 0f
-        rec?.let { try { it.cancel(); it.destroy() } catch (_: Exception) {} }
-        rec = null
+        if (hot) try { rec?.cancel() } catch (_: Exception) {}        // one that has finished is left alone: it's still letting go of the sound
+        hot = false
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, got: IntArray) {
