@@ -4,7 +4,8 @@ What's shared, and how, is in pet_core.py. The needs, mini-games, food and decor
 import math
 import time
 
-from PySide6.QtGui import QActionGroup, QColor
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QColor
 
 import pet_core
 
@@ -104,10 +105,17 @@ class PetMixin:
         if now - self._xp_at.get(what, -1e9) < rest:
             return
         self._xp_at[what] = now
+        self.add_xp(xp, wait=6 if what == "chat" else 0)
+
+    def add_xp(self, xp, wait=6):
+        """wait: seconds before celebrating a level up, so it doesn't cover what he's saying about it."""
+        if xp <= 0 or not hasattr(self, "_xp_at"):
+            return
         level = pet_core.earn(self.pet, self._pet_dev, xp)
         self._save_sync()
         if level:
-            self._celebrate(level)
+            self._pet_level = level
+            QTimer.singleShot(wait * 1000, lambda: self._celebrate(level))
 
     def pet_changed(self):
         """After a sync: show what came from the other device."""
@@ -136,25 +144,3 @@ class PetMixin:
         self._save_sync()
         self.update()
         self.say(f"How do I look? {item[2]}" if item else "Hat's off!", 3)
-
-    def build_pet_menu(self, menu):
-        """Filled in each time it opens, so it's always up to date."""
-        group = QActionGroup(menu)
-
-        def fill():
-            menu.clear()
-            level, into, need, coins = self.pet_status()
-            for text in (f"Level {level}", f"{into} of {need} XP to level {level + 1}", f"🪙 {coins} coins"):
-                menu.addAction(text).setEnabled(False)
-            menu.addSection("Hats")
-            worn = pet_core.hat(self.pet)
-            for key, label, emoji, price in [("", "No hat", "", 0)] + pet_core.HATS:
-                mine = not key or key in self.pet["own"]
-                a = menu.addAction(f"{emoji}  {label}".strip() + ("" if mine else f"  ({price} coins)"))
-                a.setCheckable(mine)
-                a.setChecked(mine and key == worn)
-                a.setEnabled(mine or coins >= price)
-                group.addAction(a)
-                a.triggered.connect(lambda _=False, k=key: self.choose_hat(k))
-        menu.aboutToShow.connect(fill)
-        fill()

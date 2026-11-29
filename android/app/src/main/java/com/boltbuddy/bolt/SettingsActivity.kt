@@ -67,7 +67,7 @@ class SettingsActivity : Activity() {
         col.addView(updateBtn)
 
         header("1. Copy your PC setup")
-        col.addView(label("On the PC: right-click Bolt → Share setup to phone (QR)…  Then scan it here."))
+        col.addView(label("On the PC: right-click Bolt → Menu → Friends → Share setup to phone (QR)…  Then scan it here."))
         col.addView(button("📷  Scan setup from PC") { scan() })
 
         header("2. Where ${Prefs.name} lives")

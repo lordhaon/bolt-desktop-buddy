@@ -121,7 +121,7 @@ def run(text, match, ctx):
             _put(ctx, change(got), got)
             return "📋 Done. It's on your clipboard, ready to paste."
     if ctx.bot.cfg.get("provider") == "none":
-        return "I need a chat AI for that. Right-click me → Setup… to pick one."
+        return "I need a chat AI for that. Right-click me → Menu → Settings → Setup… to pick one."
     what = PATTERN.sub("this text", t)
     try:
         rewrite = next(((p, h) for p, h in REWRITE if p.search(t)), None)

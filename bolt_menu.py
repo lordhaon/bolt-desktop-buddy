@@ -1,0 +1,842 @@
+"""Bolt's menu: one window with a page for everything (right-click → Menu…). The pages call the same code as chat and voice."""
+import os
+import re
+import threading
+import time
+from datetime import datetime
+
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
+                               QTextEdit, QVBoxLayout, QWidget)
+
+import habits_core
+import pet_core
+from focus_mode import mins_text, xp_for
+from reminders import describe_repeat, next_due, parse_when
+from tricks import TRICK_NAMES
+
+STYLE = """
+QDialog { background:#1e222b; color:#e6e6e6; }
+QWidget#page, QWidget#inner, QScrollArea, QStackedWidget { background:transparent; border:none; }
+QLabel { color:#cfd6e4; }
+QLabel#title { color:#e6edf3; font-size:20px; font-weight:bold; }
+QLabel#h { color:#6ec6ff; font-weight:bold; font-size:13px; }
+QLabel#help { color:#8f98a8; }
+QLabel#big { color:#e6edf3; font-size:26px; font-weight:bold; }
+QLineEdit, QTextEdit, QListWidget, QComboBox, QSpinBox { background:#2a2f3a; color:#e6e6e6; border:1px solid #3d4452; border-radius:5px; padding:5px; }
+QComboBox QAbstractItemView { background:#2a2f3a; color:#e6e6e6; selection-background-color:#3a4f6a; }
+QListWidget::item { padding:6px; border-radius:4px; }
+QListWidget::item:selected { background:#3a4f6a; color:#ffffff; }
+QListWidget#nav { background:#161e28; border:1px solid #2b3a4a; border-radius:8px; font-size:14px; padding:6px; }
+QListWidget#nav::item { padding:9px 8px; border-radius:6px; }
+QListWidget#nav::item:selected { background:#1f4a6e; color:#ffffff; }
+QSpinBox { padding:5px 2px 5px 8px; }
+QSpinBox::up-button, QSpinBox::down-button { background:#3a4150; border:none; width:18px; }
+QSpinBox::up-button:hover, QSpinBox::down-button:hover { background:#4a5366; }
+QSpinBox::up-arrow { width:0; height:0; border-left:4px solid #3a4150; border-right:4px solid #3a4150; border-bottom:5px solid #e6e6e6; }
+QSpinBox::down-arrow { width:0; height:0; border-left:4px solid #3a4150; border-right:4px solid #3a4150; border-top:5px solid #e6e6e6; }
+QCheckBox { color:#e6e6e6; spacing:8px; }
+QPushButton { background:#3a4150; color:#fff; border:none; border-radius:5px; padding:7px 12px; }
+QPushButton:hover { background:#4a5366; }
+QPushButton:disabled { color:#777; background:#2a2f3a; }
+QPushButton:checked { background:#1f4a6e; border:1px solid #6ec6ff; }
+QPushButton#go { background:#2f7d4f; }
+QPushButton#go:hover { background:#3a9a61; }
+QProgressBar { background:#2a2f3a; border:1px solid #3d4452; border-radius:6px; height:14px; text-align:center; color:#e6e6e6; }
+QProgressBar::chunk { background:#2f7d4f; border-radius:5px; }
+"""
+
+
+def button(text, fn, go=False, tip=""):
+    b = QPushButton(text)
+    b.setAutoDefault(False)
+    if go:
+        b.setObjectName("go")
+    if tip:
+        b.setToolTip(tip)
+    b.clicked.connect(lambda _=False: fn())
+    return b
+
+
+def row(*items):
+    lay = QHBoxLayout()
+    for w in items:
+        if w is None:
+            lay.addStretch(1)
+        elif isinstance(w, tuple):
+            lay.addWidget(w[0], w[1])
+        else:
+            lay.addWidget(w)
+    return lay
+
+
+def label(text="", name="", wrap=True):
+    lb = QLabel(text)
+    lb.setObjectName(name)
+    lb.setWordWrap(wrap)
+    return lb
+
+
+class Page(QWidget):
+    TITLE = ICON = HELP = ""
+    SKILL = None                    # the skill this page is for, if any
+    TICKS = False                   # refresh every second while it's showing
+
+    def __init__(self, win):
+        super().__init__()
+        self.setObjectName("page")
+        self.win, self.bot = win, win.bot
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(14, 6, 10, 6)
+        self.lay.setSpacing(9)
+        self.lay.addWidget(label(f"{self.ICON}  {self.TITLE}", "title"))
+        if self.HELP:
+            self.lay.addWidget(label(self.HELP, "help"))
+        self.build()
+
+    def build(self):
+        pass
+
+    def refresh(self):
+        pass
+
+    def skill(self):
+        """(module, ctx) of this page's skill."""
+        from skills import SkillContext
+        sk = next((s for s in self.bot.skill_mgr.skills if s.key == self.SKILL), None)
+        return (sk.module, SkillContext(self.bot.skill_mgr, sk)) if sk else (None, None)
+
+
+def yes(parent, text):
+    return QMessageBox.question(parent, "Are you sure?", text) == QMessageBox.Yes
+
+
+# ------------------------------------------------------------ home
+class HomePage(Page):
+    TITLE, ICON, TICKS = "Home", "🏠", True
+
+    def build(self):
+        self.level = label(name="big")
+        self.bar = QProgressBar()
+        self.coins = label()
+        for w in (self.level, self.bar, self.coins):
+            self.lay.addWidget(w)
+        self.lay.addWidget(label("Hats", "h"))
+        grid = QGridLayout()
+        self.hats = {}
+        for i, (key, name, emoji, price) in enumerate([("", "No hat", "🚫", 0)] + pet_core.HATS):
+            b = button("", lambda k=key: (self.bot.choose_hat(k), self.refresh()))
+            b.setCheckable(True)
+            self.hats[key] = (b, name, emoji, price)
+            grid.addWidget(b, i // 4, i % 4)
+        self.lay.addLayout(grid)
+        self.lay.addWidget(label("You earn XP by clicking him, chatting, throwing him, tricks, reminders, focus sessions and habits. "
+                                 "It's shared with your phone if you share the bot.", "help"))
+        self.lay.addWidget(label("Quick", "h"))
+        self.lay.addLayout(row(button("💬 Chat", self.win.then(self.bot.toggle_chat), True), button("🎙 Listen now", self.win.then(self.bot.listen_now)),
+                               button("📍 Come here", self.win.then(self.bot.come_here)), button("🚀 Open an app…", self.win.then(self.bot.open_app_dialog)), None))
+        self.today = label()
+        self.lay.addWidget(self.today)
+        self.lay.addStretch(1)
+
+    def refresh(self):
+        level, into, need, coins = self.bot.pet_status()
+        self.level.setText(f"Level {level}")
+        self.bar.setMaximum(need)
+        self.bar.setValue(into)
+        self.bar.setFormat(f"{into} of {need} XP")
+        self.coins.setText(f"🪙 {coins} coins")
+        worn = self.bot.pet_hat()
+        for key, (b, name, emoji, price) in self.hats.items():
+            mine = not key or key in self.bot.pet["own"]
+            b.setText(f"{emoji} {name}" + ("" if mine else f"\n{price} coins"))
+            b.setEnabled(mine or coins >= price)
+            b.setChecked(key == worn)
+        bits = []
+        f = self.bot.focus
+        if f:
+            bits.append(f"🎯 {'Focusing' if f['phase'] == 'focus' else 'On a break'}: {mins_text(self.bot.focus_left())} left")
+        n = len(self.bot.reminders)
+        if n:
+            r = min(self.bot.reminders, key=lambda r: r["due"])
+            bits.append(f"⏰ Next reminder: {r['text']}, {datetime.fromtimestamp(r['due']):%a %I:%M %p}")
+        self.today.setText("\n".join(bits))
+
+
+# ------------------------------------------------------------ reminders
+class RemindersPage(Page):
+    TITLE, ICON, HELP, TICKS = "Reminders", "⏰", "You can also just say it: \"remind me to call Mom at 5 pm\".", True
+    REPEATS = [("Just once", None), ("Every day", "daily"), ("Weekdays", "weekdays"), ("Every week", "weekly")]
+
+    def build(self):
+        self.list = QListWidget()
+        self.lay.addWidget(self.list, 1)
+        self.lay.addLayout(row(None, button("Delete", self.delete)))
+        self.lay.addWidget(label("New reminder", "h"))
+        self.what = QLineEdit(placeholderText="Remind me to…")
+        self.when = QLineEdit(placeholderText="When? 10m, 3:30pm, tomorrow 9am")
+        self.repeat = QComboBox()
+        self.repeat.addItems([n for n, _ in self.REPEATS])
+        self.lay.addWidget(self.what)
+        self.lay.addLayout(row((self.when, 1), self.repeat, button("Add", self.add, True)))
+        for w in (self.what, self.when):
+            w.returnPressed.connect(self.add)
+        self.note = label(name="help")
+        self.lay.addWidget(self.note)
+        self.shown = None
+
+    def refresh(self):
+        rem = sorted(self.bot.reminders, key=lambda r: r["due"])
+        key = [(r["due"], r["text"], r.get("repeat")) for r in rem]
+        if key == self.shown:
+            return
+        self.shown = key
+        self.list.clear()
+        for r in rem:
+            d = datetime.fromtimestamp(r["due"])
+            it = QListWidgetItem(f"{d:%a %b %d, %I:%M %p}   {r['text']}" + (f"   🔁 {describe_repeat(r['repeat'])}" if r.get("repeat") else ""))
+            it.setData(Qt.UserRole, (r["due"], r["text"]))
+            self.list.addItem(it)
+        if not rem:
+            it = QListWidgetItem("No reminders yet.")
+            it.setFlags(Qt.NoItemFlags)
+            self.list.addItem(it)
+
+    def add(self):
+        what, when = self.what.text().strip(), self.when.text().strip()
+        due = parse_when(when) if when else None
+        if not what or not due:
+            return self.note.setText("What should I remind you of?" if not what else "I don't understand that time. Try 10m, 1h30m, 3:30pm or tomorrow 9am.")
+        rep = self.REPEATS[self.repeat.currentIndex()][1]
+        rep = f"weekly:{due.weekday()}" if rep == "weekly" else rep
+        if rep == "weekdays" and due.weekday() > 4:
+            due = next_due(due, rep, datetime.now())
+        self.bot.add_reminder_at(due, what, rep)
+        self.what.clear()
+        self.when.clear()
+        self.note.setText("")
+        self.refresh()
+
+    def delete(self):
+        it = self.list.currentItem()
+        k = it.data(Qt.UserRole) if it else None
+        if k:
+            self.bot.reminders = [r for r in self.bot.reminders if (r["due"], r["text"]) != tuple(k)]
+            self.bot.save_reminders()
+            self.refresh()
+
+
+# ------------------------------------------------------------ focus
+class FocusPage(Page):
+    TITLE, ICON, TICKS = "Focus timer", "🎯", True
+    HELP = "He sits quietly and holds back notifications and email until you're done. Reminders and friends still come through."
+
+    def build(self):
+        self.status = label(name="big")
+        self.bar = QProgressBar()
+        self.bar.setTextVisible(False)
+        self.sub = label()
+        for w in (self.status, self.bar, self.sub):
+            self.lay.addWidget(w)
+        self.pause = button("Pause", self._pause)
+        self.skip = button("Skip the break", lambda: self.do(self.bot.skip_break))
+        self.stop = button("Stop", lambda: self.do(self.bot.stop_focus))
+        self.lay.addLayout(row(self.pause, self.skip, self.stop, None))
+        self.lay.addWidget(label("Start one", "h"))
+        self.lay.addLayout(row(*[button(f"{m} min", lambda m=m, b=b: self.do(lambda: self.bot.start_focus(m, b))) for m, b in ((15, 5), (25, 5), (50, 10))],
+                               button("4 × 25 min", lambda: self.do(lambda: self.bot.start_focus(25, 5, 4))), None))
+        self.mins, self.brk, self.rounds = QSpinBox(minimum=1, maximum=240, value=25), QSpinBox(minimum=0, maximum=60, value=5), QSpinBox(minimum=1, maximum=8, value=1)
+        self.what = QLineEdit(placeholderText="On what? (optional)")
+        grid = QGridLayout()
+        for i, (t, w) in enumerate((("Minutes", self.mins), ("Break", self.brk), ("Rounds", self.rounds))):
+            grid.addWidget(label(t), 0, i)
+            grid.addWidget(w, 1, i)
+        grid.addWidget(label("Working on"), 0, 3)
+        grid.addWidget(self.what, 1, 3)
+        grid.setColumnStretch(3, 1)
+        self.lay.addLayout(grid)
+        self.lay.addLayout(row(button("Start focusing", lambda: self.do(lambda: self.bot.start_focus(
+            self.mins.value(), self.brk.value(), self.rounds.value(), self.what.text().strip()[:60])), True), None))
+        self.note, self.stats = label(), label(name="help")
+        self.lay.addWidget(self.note)
+        self.lay.addWidget(self.stats)
+        self.lay.addStretch(1)
+
+    def do(self, fn):
+        self.note.setText(fn())
+        self.refresh()
+
+    def _pause(self):
+        self.do(self.bot.resume_focus if self.bot.focus and self.bot.focus["left"] is not None else self.bot.pause_focus)
+
+    def refresh(self):
+        f = self.bot.focus
+        for w in (self.pause, self.stop):
+            w.setEnabled(bool(f))
+        self.skip.setVisible(bool(f and f["phase"] == "break"))
+        self.bar.setVisible(bool(f))
+        if f:
+            left = self.bot.focus_left()
+            total = max(1, (f["mins"] if f["phase"] == "focus" else f["brk"]) * 60)
+            self.status.setText(f"{int(left) // 60}:{int(left) % 60:02d}")
+            self.bar.setMaximum(int(total))
+            self.bar.setValue(int(max(0, total - left)))
+            self.pause.setText("Resume" if f["left"] is not None else "Pause")
+            self.sub.setText(("Paused. " if f["left"] is not None else "") + ("Focusing" + (f" on {f['what']}" if f["what"] else "") if f["phase"] == "focus" else "On a break")
+                             + (f", round {f['round']} of {f['rounds']}" if f["rounds"] > 1 else ""))
+        else:
+            self.status.setText("Ready")
+            self.sub.setText(f"Finishing {self.mins.value()} minutes earns {xp_for(self.mins.value())} XP." if xp_for(self.mins.value()) else "Sessions of 5 minutes or more earn XP.")
+        self.stats.setText(self.bot.focus_stats() + "   " + self.bot.focus_stats(True))
+
+
+# ------------------------------------------------------------ habits
+class HabitsPage(Page):
+    TITLE, ICON, SKILL, TICKS = "Habits", "✅", "habits", True
+    HELP = "Say \"I drank water\" or press +1. Each one earns XP, and reaching the goal earns more."
+
+    def build(self):
+        self.area = QScrollArea(widgetResizable=True)
+        self.lay.addWidget(self.area, 1)
+        self.lay.addWidget(label("New habit", "h"))
+        self.name = QLineEdit(placeholderText="Name, like water or piano practice")
+        self.goal = QSpinBox(minimum=1, maximum=50, value=1)
+        self.per = QComboBox()
+        self.per.addItems(["a day", "a week"])
+        self.lay.addLayout(row((self.name, 1), self.goal, label("times", wrap=False), self.per, button("Add", self.add, True)))
+        self.name.returnPressed.connect(self.add)
+        self.lay.addLayout(row(*[button(f"{habits_core.emoji(n)} {n}", lambda n=n, g=g: self.add(n, g)) for n, g, _ in habits_core.READY[:5]], None))
+        self.note = label()
+        self.lay.addWidget(self.note)
+        self.shown = None
+
+    def habits(self):
+        import skills
+        return habits_core.Habits(skills.DATA_DIR / "habits.json")
+
+    def refresh(self):
+        with habits_core._lock:
+            hs = self.habits()
+        key = [hs.line(k) for k in hs.h]
+        if key == self.shown:
+            return
+        self.shown = key
+        inner = QWidget()
+        inner.setObjectName("inner")
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(0, 0, 6, 0)
+        for k, h in hs.h.items():
+            bar = QProgressBar()
+            bar.setMaximum(h["goal"])
+            bar.setValue(min(h["goal"], hs.count(k)))
+            bar.setTextVisible(False)
+            bar.setFixedWidth(110)
+            s = hs.streak(k)
+            unit = "day" if h["per"] == "day" else "week"
+            text = label(f"{habits_core.emoji(k)} <b>{k}</b>  {hs.count(k)}/{h['goal']} {'today' if unit == 'day' else 'this week'}" + (f"  🔥 {s} {unit}{'s' * (s != 1)}" if s else ""), wrap=False)
+            lay.addLayout(row((text, 1), bar, button("+1", lambda k=k: self.log(k, 1), True), button("−1", lambda k=k: self.log(k, -1)),
+                              button("Goal…", lambda k=k, h=h: self.set_goal(k, h)), button("✕", lambda k=k: self.drop(k), tip="Stop tracking")))
+        if not hs.h:
+            lay.addWidget(label("Nothing tracked yet. Add one below."))
+        lay.addStretch(1)
+        self.area.setWidget(inner)
+        self.win.reskin()
+
+    def change(self, fn):
+        with habits_core._lock:
+            hs = self.habits()
+            r = fn(hs)
+            hs.save()
+        self.refresh()
+        return r
+
+    def log(self, k, n):
+        r = self.change(lambda hs: hs.log(k, n) if k in hs.h else None)
+        if r:
+            self.bot.add_xp(r[1], wait=2)
+            self.note.setText((f"{k.capitalize()}: goal reached! " if r[2] else "") + (f"+{r[1]} XP" if r[1] else ""))
+
+    def add(self, name=None, goal=None):
+        n, g = name or self.name.text(), goal or self.goal.value()
+        if not n.strip():
+            return self.note.setText("Give it a name first.")
+        k = self.change(lambda hs: hs.add(n, g, "day" if name or self.per.currentIndex() == 0 else "week") if not name or name not in hs.h else name)
+        self.note.setText(f"Tracking {k}. Say \"log {k}\" or press +1." if k else "Use a short name (and 40 habits at most).")
+        if k and not name:
+            self.name.clear()
+
+    def set_goal(self, k, h):
+        n, ok = QInputDialog.getInt(self, "Goal", f"How many times a {h['per']} for {k}?", h["goal"], 1, 50)
+        if ok:
+            self.change(lambda hs: hs.add(k, n, h["per"]) if k in hs.h else None)
+
+    def drop(self, k):
+        if yes(self, f"Stop tracking {k}? Its history goes too."):
+            self.change(lambda hs: hs.h.pop(k, None))
+
+
+# ------------------------------------------------------------ routines
+class RoutinesPage(Page):
+    TITLE, ICON, SKILL = "Routines", "📋", "routines"
+    HELP = "Several things in one go. Say the routine's name to run it. A step is anything you'd ask him to do."
+    QUICK = ["what's the date", "what's the weather", "will it rain tomorrow", "today's reminders", "tomorrow's reminders", "to-do list",
+             "shopping list", "my habits", "check my clipboard", "lock my pc", "turn off the lights", "set the volume to 30", "pause the music", "dance", "wait 5 seconds",
+             "focus for 25 minutes"]
+
+    def build(self):
+        self.QUICK = [q for q in self.QUICK if q != "check my clipboard"]
+        self.names = QListWidget()
+        self.names.currentTextChanged.connect(lambda _: self.fill_steps())
+        self.steps = QListWidget()
+        left, right = QVBoxLayout(), QVBoxLayout()
+        left.addWidget(label("Routines", "h"))
+        left.addWidget(self.names, 1)
+        left.addLayout(row(button("New…", self.new, True), button("▶ Run", self.run)))
+        left.addLayout(row(button("Delete / reset", self.delete)))
+        self.head = label("Steps", "h")
+        right.addWidget(self.head)
+        right.addWidget(self.steps, 1)
+        right.addLayout(row(button("▲", lambda: self.move(-1)), button("▼", lambda: self.move(1)), button("Remove step", self.remove), None))
+        self.step = QComboBox(editable=True)
+        self.step.setInsertPolicy(QComboBox.NoInsert)
+        self.step.lineEdit().setPlaceholderText("Pick a step, or type anything you'd ask him")
+        self.step.lineEdit().returnPressed.connect(self.add)
+        right.addLayout(row((self.step, 1), button("Add step", self.add, True)))
+        box = QHBoxLayout()
+        box.addLayout(left, 2)
+        box.addLayout(right, 3)
+        self.lay.addLayout(box, 1)
+        self.note = label()
+        self.lay.addWidget(self.note)
+
+    def data(self):
+        mod, ctx = self.skill()
+        return mod.load(ctx) if mod else {}
+
+    def save(self, data):
+        mod, ctx = self.skill()
+        mod._save(ctx, data)
+
+    def refresh(self, pick=None):
+        pick = pick or (self.names.currentItem().text() if self.names.currentItem() else None)
+        data = self.data()
+        self.names.blockSignals(True)
+        self.names.clear()
+        self.names.addItems(list(data))
+        self.names.setCurrentRow(max(0, list(data).index(pick)) if pick in data else 0)
+        self.names.blockSignals(False)
+        self.step.clear()
+        stuff = []
+        page = self.win.pages.get("Shortcuts")
+        if page:
+            stuff = [f"open {k}" for k in page.data()]
+        self.step.addItems(self.QUICK + stuff + [f"open {a['name']}" for a in self.bot.apps])
+        self.step.setCurrentIndex(-1)
+        self.fill_steps()
+
+    def current(self):
+        it = self.names.currentItem()
+        return it.text() if it else None
+
+    def fill_steps(self):
+        k = self.current()
+        self.head.setText(f"Steps of \"{k}\"" if k else "Steps")
+        self.steps.clear()
+        self.steps.addItems(self.data().get(k, []))
+
+    def change(self, fn, pick=None):
+        k, data = self.current(), self.data()
+        if k not in data:
+            return
+        fn(data[k])
+        self.save(data)
+        self.fill_steps()
+        if pick is not None:
+            self.steps.setCurrentRow(pick)
+
+    def add(self):
+        t = self.step.currentText().strip()
+        if not t:
+            return
+        mod, _ = self.skill()
+        if len(self.data().get(self.current(), [])) >= mod.MAX_STEPS:
+            return self.note.setText(f"That's the most steps a routine can have ({mod.MAX_STEPS}).")
+        self.change(lambda s: s.append(t[:200]), self.steps.count())
+        self.step.setCurrentIndex(-1)
+        self.step.clearEditText()
+
+    def remove(self):
+        i = self.steps.currentRow()
+        if i >= 0:
+            self.change(lambda s: s.pop(i), min(i, self.steps.count() - 2))
+
+    def move(self, by):
+        i = self.steps.currentRow()
+        if i >= 0 and 0 <= i + by < self.steps.count():
+            self.change(lambda s: s.insert(i + by, s.pop(i)), i + by)
+
+    def new(self):
+        name, ok = QInputDialog.getText(self, "New routine", "What will you say to run it? (like \"movie time\")")
+        mod, _ = self.skill()
+        n = mod.norm(name) if ok else ""
+        if not n:
+            return
+        data = self.data()
+        if len(n) > 40 or n in data:
+            return self.note.setText("That name is too long." if len(n) > 40 else f"You already have {n}.")
+        data[n] = []
+        self.save(data)
+        self.refresh(n)
+        self.note.setText(f"Made \"{n}\". Now add its steps.")
+
+    def delete(self):
+        k = self.current()
+        mod, _ = self.skill()
+        if not k:
+            return
+        ready = k in mod.READY_MADE
+        if not yes(self, f"Put {k} back to how it started?" if ready else f"Delete the routine {k}?"):
+            return
+        data = self.data()
+        data.pop(k, None)
+        if ready:
+            data[k] = list(mod.READY_MADE[k])
+        self.save(data)
+        self.refresh(k if ready else None)
+
+    def run(self):
+        k = self.current()
+        if k:
+            self.win.ask(self.SKILL, f"run {k}", lambda r: self.note.setText(r))
+            self.note.setText("Running…")
+
+
+# ------------------------------------------------------------ shortcuts
+class ShortcutsPage(Page):
+    TITLE, ICON, SKILL = "Shortcuts", "📂", "my_stuff"
+    HELP = "Open my stuff: your own names for apps, websites, folders and files. Say \"open work mode\", or just \"work mode\"."
+
+    def build(self):
+        self.names = QListWidget()
+        self.names.currentTextChanged.connect(lambda _: self.fill_items())
+        self.items = QListWidget()
+        left, right = QVBoxLayout(), QVBoxLayout()
+        left.addWidget(label("Names", "h"))
+        left.addWidget(self.names, 1)
+        left.addLayout(row(button("New…", self.new, True), button("▶ Open", self.open)))
+        left.addLayout(row(button("Delete", self.delete)))
+        self.head = label("Opens", "h")
+        right.addWidget(self.head)
+        right.addWidget(self.items, 1)
+        right.addLayout(row(button("+ App…", self.add_app), button("+ Website…", self.add_site), button("+ File…", lambda: self.add_path(True)),
+                            button("+ Folder…", lambda: self.add_path(False)), None, button("Remove", self.remove)))
+        box = QHBoxLayout()
+        box.addLayout(left, 2)
+        box.addLayout(right, 3)
+        self.lay.addLayout(box, 1)
+        self.note = label()
+        self.lay.addWidget(self.note)
+
+    data, save = RoutinesPage.data, RoutinesPage.save
+
+    current = RoutinesPage.current
+
+    def refresh(self, pick=None):
+        pick = pick or self.current()
+        data = self.data()
+        self.names.blockSignals(True)
+        self.names.clear()
+        self.names.addItems(list(data))
+        self.names.setCurrentRow(list(data).index(pick) if pick in data else 0)
+        self.names.blockSignals(False)
+        self.fill_items()
+
+    def fill_items(self):
+        k = self.current()
+        self.head.setText(f"\"{k}\" opens" if k else "Make a name first")
+        self.items.clear()
+        icons = {"app": "🚀", "url": "🌐", "path": "📁", "name": "📌"}
+        for x in self.data().get(k, []):
+            it = QListWidgetItem(f"{icons.get(x.get('kind'), '')}  {x.get('v', '')}")
+            it.setToolTip(str(x.get("v", "")))
+            self.items.addItem(it)
+
+    def new(self):
+        name, ok = QInputDialog.getText(self, "New shortcut", "What will you call it? (like \"work mode\" or \"game folder\")")
+        mod, _ = self.skill()
+        n = mod.norm(name) if ok else ""
+        if not n:
+            return
+        data = self.data()
+        if len(n) > 40 or n in data:
+            return self.note.setText("That name is too long." if len(n) > 40 else f"You already have {n}.")
+        data[n] = []
+        self.save(data)
+        self.refresh(n)
+        self.note.setText(f"Now add what \"{n}\" opens.")
+
+    def put(self, *xs):
+        k, data = self.current(), self.data()
+        mod, _ = self.skill()
+        if k not in data:
+            return self.note.setText("Make a name first, with New…")
+        data[k] = (data[k] + [x for x in xs if x not in data[k]])[:mod.MAX]
+        self.save(data)
+        self.fill_items()
+        self.note.setText("")
+
+    def add_app(self):
+        if self.current() is None:
+            return self.note.setText("Make a name first, with New…")
+        apps = [a["name"] for a in self.bot.apps]
+        if not apps:
+            return self.note.setText("I'm still reading your Start menu. Try again in a moment.")
+        name, ok = QInputDialog.getItem(self, "Add an app", "Which app? (type to search)", apps, 0, True)
+        if not ok or not name.strip():
+            return
+        import apps as applib
+        app = next((a for a in self.bot.apps if a["name"] == name), None) or applib.find_app(name, self.bot.apps)
+        self.put({"kind": "app", "v": app["name"]}) if app else self.note.setText(f"I couldn't find {name}.")
+
+    def add_site(self):
+        if self.current() is None:
+            return self.note.setText("Make a name first, with New…")
+        url, ok = QInputDialog.getText(self, "Add a website", "Address, like github.com")
+        mod, _ = self.skill()
+        url = url.strip()
+        if not ok or not url:
+            return
+        if not re.match(r"^https?://", url, re.I):
+            url = "https://" + url
+        self.put({"kind": "url", "v": url}) if mod.URL.match(url) and "." in url else self.note.setText("That doesn't look like a web address.")
+
+    def add_path(self, file):
+        if self.current() is None:
+            return self.note.setText("Make a name first, with New…")
+        paths = QFileDialog.getOpenFileNames(self, "Add files")[0] if file else [QFileDialog.getExistingDirectory(self, "Add a folder")]
+        self.put(*[{"kind": "path", "v": os.path.normpath(p)} for p in paths if p])
+
+    def remove(self):
+        k, i, data = self.current(), self.items.currentRow(), self.data()
+        if k in data and 0 <= i < len(data[k]):
+            data[k].pop(i)
+            self.save(data)
+            self.fill_items()
+
+    def delete(self):
+        k = self.current()
+        if k and yes(self, f"Delete the shortcut {k}? (What it opens isn't touched.)"):
+            data = self.data()
+            data.pop(k, None)
+            self.save(data)
+            self.refresh()
+
+    def open(self):
+        k = self.current()
+        if k:
+            self.win.ask(self.SKILL, f"open {k}", self.note.setText)
+
+
+# ------------------------------------------------------------ clipboard
+class ClipboardPage(Page):
+    TITLE, ICON, SKILL = "Clipboard", "📎", "clipboard"
+    HELP = "Copy some text anywhere, then press a button. Rewritten text goes back on your clipboard, ready to paste."
+    ASK = [("Summarize", "summarize what I copied"), ("Explain", "explain what I copied"), ("Read it", "read my clipboard"), ("Count words", "how many words did I copy")]
+    EDIT = [("Fix spelling", "fix the spelling of what I copied"), ("Shorten", "shorten what I copied"), ("Friendlier", "make what I copied more friendly"),
+            ("More formal", "make what I copied more formal"), ("Bullet list", "turn what I copied into bullet points"), ("Write a reply", "reply to what I copied"),
+            ("ALL CAPS", "make what I copied all caps"), ("lower case", "make what I copied lower case")]
+
+    def build(self):
+        self.lay.addWidget(label("Ask about it", "h"))
+        self.lay.addLayout(row(*[button(n, lambda t=t: self.go(t)) for n, t in self.ASK], None))
+        self.lay.addWidget(label("Change it", "h"))
+        grid = QGridLayout()
+        for i, (n, t) in enumerate(self.EDIT):
+            grid.addWidget(button(n, lambda t=t: self.go(t)), i // 4, i % 4)
+        self.lay.addLayout(grid)
+        self.lang = QComboBox(editable=True)
+        self.lang.addItems(["Spanish", "French", "German", "Italian", "Portuguese", "Japanese", "Korean", "Chinese", "English"])
+        self.own = QLineEdit(placeholderText="Or say what to do with it, like: make it sound excited")
+        self.own.returnPressed.connect(self.custom)
+        self.lay.addLayout(row(label("Translate to", wrap=False), self.lang, button("Translate", lambda: self.go(f"translate what I copied to {self.lang.currentText().strip()[:30]}")), None))
+        self.lay.addLayout(row((self.own, 1), button("Do it", self.custom, True)))
+        self.out = QTextEdit(readOnly=True)
+        self.lay.addWidget(self.out, 1)
+        self.lay.addLayout(row(button("↩ Undo", lambda: self.go("undo the clipboard")), button("Clear clipboard", lambda: self.go("clear my clipboard")), None))
+
+    def custom(self):
+        t = self.own.text().strip().rstrip(".!?")
+        if t:
+            t = re.sub(r"\b(?:it|this|that)\b", "what I copied", t, count=1, flags=re.I)
+            self.go((t if "what I copied" in t else f"{t} what I copied")[:190])
+
+    def go(self, text):
+        self.out.setPlainText("Working on it…")
+        self.win.ask(self.SKILL, text, self.out.setPlainText)
+
+
+# ------------------------------------------------------------ play
+class PlayPage(Page):
+    TITLE, ICON = "Play", "🎪"
+
+    def build(self):
+        bot, then = self.bot, self.win.then
+        groups = [("Tricks", [("Surprise me", lambda: bot.do_trick("random")), ("Show off", lambda: bot.do_trick("showoff"))]
+                   + [(n, lambda k=k: bot.do_trick(k)) for k, n in TRICK_NAMES.items()]),
+                  ("Hop to another screen", [("Surprise me", bot.hop_screen), ("Fly", lambda: bot.hop_screen("fly")), ("Jump", lambda: bot.hop_screen("jump")), ("Portal", lambda: bot.hop_screen("portal"))]),
+                  ("Silly", [("Zap the mouse pointer", lambda: bot.start_scare("laser")), ("Jump scare", lambda: bot.start_scare("jump")), ("Faint", lambda: bot.start_scare("faint")),
+                             ("Random conversation", bot.start_conversation)])]
+        for title, items in groups:
+            self.lay.addWidget(label(title, "h"))
+            grid = QGridLayout()
+            for i, (n, fn) in enumerate(items):
+                grid.addWidget(button(n, then(fn)), i // 4, i % 4)
+            self.lay.addLayout(grid)
+        self.lay.addStretch(1)
+
+
+# ------------------------------------------------------------ friends and settings
+class FriendsPage(Page):
+    TITLE, ICON = "Friends & phone", "🤝"
+
+    def build(self):
+        self.list = label()
+        self.lay.addWidget(self.list)
+        for text, fn, about in (("Bot friends…", self.bot.open_friends, "Pair with bots and phones, message them, and choose what your own phone may do."),
+                                ("Send files to a friend…", self.bot.send_files_dialog, "You can also drop files on him."),
+                                ("Share setup to phone (QR)…", self.bot.share_to_phone, "Copies his name, look, AI and voice to the phone app.")):
+            self.lay.addLayout(row(button(text, fn), (label(about, "help"), 1)))
+        self.lay.addStretch(1)
+
+    def refresh(self):
+        fr = self.bot.link.friends
+        self.list.setText("\n".join(f"{'🟢' if self.bot.link.is_online(k) else '⚪'}  {self.bot.link.display(k)}" + ("   📱 shares this bot" if f.get("share") else "") for k, f in fr.items())
+                          or "No friends yet.")
+
+
+class SettingsPage(Page):
+    TITLE, ICON = "Settings", "⚙️"
+
+    def build(self):
+        bot = self.bot
+        for action in (bot.voice_action, bot.mute_action, bot.notify_action, bot.listen_action):
+            c = QCheckBox(action.text())
+            c.setChecked(action.isChecked())
+            c.toggled.connect(action.setChecked)
+            action.toggled.connect(c.setChecked)
+            action.changed.connect(lambda a=action, c=c: c.setText(a.text()))
+            self.lay.addWidget(c)
+        self.lay.addSpacing(6)
+        for text, fn, about in (("Customize…", bot.open_customize, "His look, name, voice, personality and theme."),
+                                ("Skills…", bot.open_skills, "Turn skills on or off, and choose which work from your phone."),
+                                ("Connections…", bot.open_connections, "Home Assistant and email."),
+                                ("Ignore notifications from…", bot.ignore_apps_dialog, "Apps he shouldn't pass on."),
+                                ("Setup…", bot.run_setup, "The setup wizard: AI, voice models, start with Windows."),
+                                ("Check for updates", lambda: bot.updater.check(manual=True), ""),
+                                ("Open config.json", bot.open_config, "Everything else, for tinkerers."),
+                                ("Reload config", bot.reload_config, "")):
+            self.lay.addLayout(row(button(text, fn), (label(about, "help"), 1)))
+        self.lay.addStretch(1)
+        self.version = label(name="help")
+        self.lay.addWidget(self.version)
+
+    def refresh(self):
+        from version import VERSION
+        u = self.bot.update_info
+        self.version.setText(f"Version {VERSION}" + (f". Version {u['version']} is waiting: press Check for updates." if u else ""))
+
+
+PAGES = [HomePage, RemindersPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ClipboardPage, PlayPage, FriendsPage, SettingsPage]
+
+
+class BoltMenu(QDialog):
+    answered = Signal(object, str)
+
+    def __init__(self, bot):
+        super().__init__()
+        self.bot = bot
+        self.setWindowTitle(f"{bot.cfg['name']}'s menu")
+        self.setWindowFlag(Qt.WindowStaysOnTopHint)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.setStyleSheet(STYLE)
+        self.resize(820, 600)
+        self.setMinimumSize(700, 500)
+        self.answered.connect(lambda fn, text: fn(text))
+        lay = QHBoxLayout(self)
+        self.nav = QListWidget()
+        self.nav.setObjectName("nav")
+        self.nav.setFixedWidth(170)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.stack = QStackedWidget()
+        self.pages = {}
+        for cls in PAGES:
+            page = self.pages[cls.TITLE] = cls(self)
+            area = QScrollArea(widgetResizable=True)
+            area.setWidget(page)
+            self.stack.addWidget(area)
+            self.nav.addItem(f"{cls.ICON}  {cls.TITLE}")
+        lay.addWidget(self.nav)
+        lay.addWidget(self.stack, 1)
+        self.nav.currentRowChanged.connect(self._go)
+        self.timer = QTimer(self, interval=1000, timeout=self._tick)
+        self.nav.setCurrentRow(0)
+
+    def page(self):
+        return list(self.pages.values())[max(0, self.stack.currentIndex())]
+
+    def _go(self, i):
+        if i >= 0:
+            self.stack.setCurrentIndex(i)
+            p = self.page()
+            p.setEnabled(not p.SKILL or p.skill()[0] is not None)
+            if p.isEnabled():
+                p.refresh()
+
+    def _tick(self):
+        if not self.isVisible():
+            return self.timer.stop()
+        p = self.page()
+        if p.TICKS and p.isEnabled():
+            p.refresh()
+
+    def open_at(self, title=None):
+        want = (title or "").strip().lower()
+        hit = next((i for i, t in enumerate(self.pages) if want and t.lower().startswith(want)), None)
+        if hit is not None:
+            self.nav.setCurrentRow(hit)
+        self._go(self.nav.currentRow())
+        self.timer.start()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def reskin(self):
+        import themes
+        themes.skin(self)
+
+    def then(self, fn):
+        """Out of the way first, so you can see him do it."""
+        def go():
+            self.hide()
+            QTimer.singleShot(150, fn)
+        return go
+
+    def ask(self, key, text, done):
+        """Have a skill answer, off this thread."""
+        from skills import SkillContext
+        sk = next((s for s in self.bot.skill_mgr.skills if s.key == key), None)
+        if not sk:
+            return done("That skill isn't loaded.")
+
+        def work():
+            started = time.time()
+            try:
+                r = sk.module.run(text, sk.pattern.search(text), SkillContext(self.bot.skill_mgr, sk))
+            except Exception as e:
+                print("menu:", text, e)
+                r = f"That didn't work: {e}"
+            if time.time() - started < 0.05:
+                time.sleep(0.05)
+            self.answered.emit(done, str(r or "Hmm, I'm not sure what to do with that."))
+        threading.Thread(target=work, daemon=True).start()

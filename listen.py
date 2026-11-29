@@ -168,7 +168,7 @@ class Listener(QObject):
             from vosk import Model, SetLogLevel
             SetLogLevel(-1)
             if not VOSK_MODEL.exists():
-                raise RuntimeError("the voice models aren't downloaded yet (right-click me → Setup…)")
+                raise RuntimeError("the voice models aren't downloaded yet (right-click me → Menu → Settings → Setup…)")
             model = Model(str(VOSK_MODEL))
             self._vosk_model = model
             pa = pyaudio.PyAudio()

@@ -457,7 +457,7 @@ class DeliveryMixin:
     def pick_friend_and_send(self, files, fid=None, on_pick=None, on_cancel=None, pos=None):
         friends = self.link.friends
         if not friends:
-            self.say("I don't have any bot friends yet! Right-click me → Bot friends… to add one.", 6)
+            self.say("I don't have any bot friends yet! Right-click me → Menu → Friends → Bot friends… to add one.", 6)
             return on_cancel() if on_cancel else None
         go = on_pick or (lambda k: self.send_to_friend(k, files))
         if fid:
@@ -509,7 +509,7 @@ class DeliveryMixin:
         if self.sending or self.scan or self.state in ("scan", "dive"):
             return self.say("One delivery at a time! Try again when I'm back.", 4)
         if not self.link.friends:
-            return self.say("I'd love to carry that, but I don't have any bot friends yet! Right-click me → Bot friends…", 6)
+            return self.say("I'd love to carry that, but I don't have any bot friends yet! Right-click me → Menu → Friends → Bot friends…", 6)
         self.scan_files(files, self._incoming_pos)
 
     def scan_files(self, files, pos):

@@ -113,7 +113,7 @@ class MailChecker(QObject):
         """report=True: someone asked, so emit summary. Always emits new_mail for genuinely new messages."""
         if not self.ready():
             if report:
-                self.failed.emit("Email isn't set up yet. Right-click me → Connections…")
+                self.failed.emit("Email isn't set up yet. Right-click me → Menu → Settings → Connections…")
             return
         threading.Thread(target=self._check, args=(report,), daemon=True).start()
 
@@ -152,7 +152,7 @@ class MailChecker(QObject):
             if report:
                 if "AUTHENTICATIONFAILED" in str(e).upper() or "credentials" in str(e).lower():
                     self.failed.emit("Your email login was refused. Most providers need an app password; "
-                                     "right-click me → Connections… to update it.")
+                                     "right-click me → Menu → Settings → Connections… to update it.")
                 else:
                     self.failed.emit(f"I couldn't check your email: {e}")
             else:

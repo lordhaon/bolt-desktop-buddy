@@ -68,7 +68,7 @@ class FriendsWindow(QDialog):
         self.may = {}
         for key, text, tip in (
                 ("skills", "Let it use my skills", "Lists, weather, timers, PC status... from your phone.\n"
-                                                   "Choose which in right-click → Skills…"),
+                                                   "Choose which in right-click → Menu → Settings → Skills…"),
                 ("files", "Allow file requests", "Ask from your phone: \"find the insurance PDF and send it to me\".\n"
                                                  "Looks in Desktop, Documents, Downloads, Pictures and Videos only.\n"
                                                  "It can find and send, never change or delete.")):

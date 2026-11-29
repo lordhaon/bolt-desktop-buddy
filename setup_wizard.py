@@ -1,5 +1,5 @@
 """First-run setup: meet your buddy → pick a brain (AI) → extras → done (your buddy drops in through a portal).
-Also opens again from the right-click menu → Setup…"""
+Also opens again from the right-click menu → Menu → Settings → Setup…"""
 import concurrent.futures
 import json
 import socket
@@ -196,7 +196,7 @@ class SetupWizard(QDialog):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         self._title(lay, "Make your buddy", "Pick a robot or an animal, colours, a name and a voice. You can change all of this "
-                                            "later: right-click your buddy → Customize…")
+                                            "later: right-click your buddy → Menu → Settings → Customize…")
         lay.addWidget(c, 1)
         self.stack.addWidget(w)
 
@@ -272,7 +272,7 @@ class SetupWizard(QDialog):
             self.keys[prov] = (key, model, model_key)
             self.prov_panels.addWidget(p)
         p = QWidget()
-        QVBoxLayout(p).addWidget(QLabel("No problem. You can pick one later: right-click your buddy → Setup…"))
+        QVBoxLayout(p).addWidget(QLabel("No problem. You can pick one later: right-click your buddy → Menu → Settings → Setup…"))
         self.prov_panels.addWidget(p)
 
         row = QHBoxLayout()
@@ -295,7 +295,7 @@ class SetupWizard(QDialog):
         from modeldl import APPROX_MB
         w = QWidget()
         lay = QVBoxLayout(w)
-        self._title(lay, "Extras", "All optional, and all can be changed later from the right-click menu.")
+        self._title(lay, "Extras", "All optional, and all can be changed later: right-click your buddy → Menu.")
         self.x_listen = QCheckBox()
         self.listen_note = QLabel(objectName="sub")
         self.listen_note.setWordWrap(True)
@@ -497,7 +497,7 @@ class SetupWizard(QDialog):
         self.dl_skip.hide()
         if not ok:
             self.x_listen.setChecked(False)
-            self.dl_label.setText("Skipped. Turn on listening later from the right-click menu → Setup…" if err == "skipped"
+            self.dl_label.setText("Skipped. Turn on listening later from the right-click menu → Menu → Settings → Setup…" if err == "skipped"
                                   else f"The download didn't work ({err}). You can try again later from Setup….")
         self._show_ready(keep_dl=True)
 
@@ -540,7 +540,7 @@ class SetupWizard(QDialog):
             self.cancel_dl.set()
         if self.result_cfg is None and self.first_run:
             r = QMessageBox.question(self, "Skip setup?", "Skip setup and start with the default buddy?\n"
-                                     "(You can run it again any time: right-click → Setup…)")
+                                     "(You can run it again any time: right-click → Menu → Settings → Setup…)")
             if r != QMessageBox.Yes:
                 return e.ignore()
         e.accept()

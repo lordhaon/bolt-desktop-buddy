@@ -231,7 +231,7 @@ class FriendsActivity : Activity() {
     private fun confirmShare(f: BotLink.Friend) {
         AlertDialog.Builder(this).setTitle("Share ${f.display}'s bot?")
             .setMessage("Only do this for your own PC. This phone takes on that bot's name, look, theme and personality, and your reminders " +
-                "are combined and stay the same on both.\n\nAlso turn sharing on over there: right-click him → Bot friends, pick this phone, " +
+                "are combined and stay the same on both.\n\nAlso turn sharing on over there: right-click him → Menu → Friends → Bot friends, pick this phone, " +
                 "and tick \"This is my own device\".")
             .setPositiveButton("Share") { _, _ -> Sync.setHome(f.id); refresh() }
             .setNegativeButton("Cancel", null).show()

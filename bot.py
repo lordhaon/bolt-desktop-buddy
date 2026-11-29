@@ -57,6 +57,8 @@ from sharing import SharingMixin
 from asking import AskingMixin
 from pet_game import PetMixin, draw_hat
 from steps import StepMixin
+from focus_mode import FocusMixin
+from bolt_menu import BoltMenu
 import animals as animallib
 import scout as scoutlib
 import robots as robotlib
@@ -260,7 +262,7 @@ def stream_chat(cfg, messages, on_token):
                 elif d.get("type") == "message_stop":
                     break
     elif provider == "none":
-        raise RuntimeError("I don't have a brain hooked up yet. Right-click me → Setup… to pick one")
+        raise RuntimeError("I don't have a brain hooked up yet. Right-click me → Menu → Settings → Setup… to pick one")
     else:
         raise RuntimeError(f"Unknown provider '{provider}' in config.json")
 
@@ -366,6 +368,7 @@ def start_alert_server(port, bridge):
     return srv
 
 
+OPEN_MENU = re.compile(r"^(?:hey\s+\w+,?\s+)?(?:please\s+)?(?:open|show)(?:\s+me)?\s+(?:your|the|bolt'?s)\s+(?:menu|settings)(?:\s+please)?[.!?]*$", re.I)
 OPEN_APP = re.compile(
     r"^(?:hey\s+\w+,?\s+)?(?:please\s+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?"
     r"(open|launch|start|run|fire up|pull up)\s+(?:up\s+)?(?:the\s+|my\s+)?(.+?)"
@@ -1111,7 +1114,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, FocusMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1214,6 +1217,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
         self.skill_mgr = SkillManager(self, save_config)
         self.skill_mgr.reply.connect(self.on_skill_reply)
         self.skills_win = None
+        self.menu_win = None
         self.notes = []            # recent Windows notifications: (time, app, title, body)
         self.note_watcher = NotificationWatcher()
         self.note_watcher.notified.connect(self.on_notification)
@@ -1250,6 +1254,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
         self.init_delivery(self.link, draw_robot, full_look, PAD_BOT)
         self.init_sharing(self.link, REMINDERS_PATH.with_name(SYNC_NAME), full_look)
         self.init_pet()
+        self.init_focus(REMINDERS_PATH.with_name("focus.json"))
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
         self.bridge.send_files.connect(self.on_explorer_files)
         QTimer.singleShot(2000, self.apply_explorer_menu)
@@ -1373,6 +1378,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
         self.state, self.state_ticks = state, ticks
 
     def pick_next(self):
+        if self.quiet:
+            return self.set_state("sit", 400)
         r = random.random()
         if r < 0.5:
             self.facing = random.choice((-1, 1))
@@ -1701,7 +1708,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
     # ---------------------------------------------------------------- waving at the cursor
     def check_cursor(self):
         radius = float(self.cfg.get("wave_radius", 140) or 0)
-        if radius <= 0 or self.task_active or self.dragging or self.press_global is not None:
+        if radius <= 0 or self.quiet or self.task_active or self.dragging or self.press_global is not None:
             return
         if self.state not in ("idle", "walk", "sit", "wave"):
             self.cursor_near = False
@@ -1730,7 +1737,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
 
     def media_mode_here(self):
         m = self.media
-        if not m or not m.get("mode") or not self.cfg.get("react_to_media", True):
+        if not m or not m.get("mode") or self.quiet or not self.cfg.get("react_to_media", True):
             return None
         if m["mode"] == "movie":
             mon = m.get("monitor")
@@ -1747,6 +1754,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
                 return
             ended = self.state
             self.set_state("idle", 60)
+            if self.quiet:
+                return
             if ended == "popcorn":
                 self.say(random.choice(self.flavor("MOVIE_END")), 5)
             elif want is None:
@@ -1806,14 +1815,14 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
         return [sc for sc in QApplication.screens() if sc is not here]
 
     def auto_hop(self):
-        if (len(QApplication.screens()) > 1 and not self.task_active and not self.chat.isVisible()
+        if (len(QApplication.screens()) > 1 and not self.quiet and not self.task_active and not self.chat.isVisible()
                 and self.state in ("idle", "walk", "sit")):
             self.hop_screen()
         self.schedule_hop()
 
     def auto_trick(self):
         """Every now and then, show off a trick, but only when he's just hanging around and you're at the PC."""
-        if (not self.task_active and not self.chat.isVisible() and not self.busy and not self.dragging
+        if (not self.quiet and not self.task_active and not self.chat.isVisible() and not self.busy and not self.dragging
                 and self.state in ("idle", "walk", "sit") and not self.reminder_box.isVisible()
                 and idle_seconds() < 300):
             self.do_trick("random", quiet=True)
@@ -2343,61 +2352,42 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
 
     # ---------------------------------------------------------------- menu
     def build_menu(self):
+        """Short on purpose: everything else has a page in the menu window (bolt_menu.py)."""
         m = QMenu()
+        first = m.addAction("Menu…", self.open_menu)
+        m.setDefaultAction(first)
         m.addAction("Chat", self.toggle_chat)
-        m.addAction("Customize…", self.open_customize)
-        m.addAction("Start a random conversation", self.start_conversation)
-        m.addAction("Open an app…", self.open_app_dialog)
-        hop = m.addMenu("Hop to another screen")
-        hop.addAction("Surprise me", self.hop_screen)
-        hop.addAction("Fly", lambda: self.hop_screen("fly"))
-        hop.addAction("Jump", lambda: self.hop_screen("jump"))
-        hop.addAction("Portal", lambda: self.hop_screen("portal"))
-        tm = m.addMenu("Tricks")
-        tm.addAction("Surprise me", lambda: self.do_trick("random"))
-        tm.addAction("Show off (3 tricks + bow)", lambda: self.do_trick("showoff"))
-        tm.addSeparator()
-        for key, label in TRICK_NAMES.items():
-            tm.addAction(label, lambda k=key: self.do_trick(k))
-        tm.addSeparator()
-        tm.addAction("Zap the mouse pointer", lambda: self.start_scare("laser"))
-        tm.addAction("Jump scare", lambda: self.start_scare("jump"))
-        tm.addAction("Faint", lambda: self.start_scare("faint"))
-        self.build_pet_menu(m.addMenu("Level, coins and hats"))
-        m.addAction("Set reminder…", self.reminder_dialog)
-        m.addAction("List reminders", self.list_reminders)
-        m.addSeparator()
+        m.addAction("Listen now (talk to me)", self.listen_now)
+        m.addAction("Come here", self.come_here)
         self.mute_action = QAction("Muted (no sounds / chatter)", m, checkable=True)
         self.mute_action.setChecked(bool(self.cfg.get("muted")))
         self.mute_action.toggled.connect(self.set_muted)
         m.addAction(self.mute_action)
+        # the rest of the switches are on the Settings page
         self.voice_action = QAction("Talk out loud", m, checkable=True)
         self.voice_action.setChecked(bool(self.cfg.get("voice_on", True)))
         self.voice_action.toggled.connect(self.set_voice)
-        m.addAction(self.voice_action)
         self.notify_action = QAction("Pass on Windows notifications", m, checkable=True)
         self.notify_action.setChecked(bool(self.cfg.get("notifications", True)))
         self.notify_action.toggled.connect(self.set_notifications)
-        m.addAction(self.notify_action)
-        m.addAction("Ignore notifications from…", self.ignore_apps_dialog)
-        m.addAction("Connections (Home Assistant, email)…", self.open_connections)
-        m.addAction("Skills…", self.open_skills)
-        m.addAction("Bot friends…", self.open_friends)
-        m.addAction("Send files to a friend…", self.send_files_dialog)
-        m.addAction("Share setup to phone (QR)…", self.share_to_phone)
         self.listen_action = QAction(f"Listen for \"Hey {self.cfg.get('name', 'Bolt')}\"", m, checkable=True)
         self.listen_action.setChecked(bool(self.cfg.get("listen", True)))
         self.listen_action.toggled.connect(self.set_listen)
-        m.addAction(self.listen_action)
-        m.addAction("Listen now (talk to me)", self.listen_now)
-        m.addAction("Come here", self.come_here)
-        m.addAction("Setup…", self.run_setup)
         self.update_action = m.addAction("Check for updates", lambda: self.updater.check(manual=True))
-        m.addAction("Open config.json", lambda: os.startfile(CONFIG_PATH))
-        m.addAction("Reload config", self.reload_config)
+        self.update_action.setVisible(False)               # shows up when there is one
         m.addSeparator()
         m.addAction("Quit", self.quit)
         return m
+
+    def open_menu(self, page=None):
+        if self.menu_win is None:
+            self.menu_win = BoltMenu(self)
+            themes.track(self.menu_win)
+        self.menu_win.setWindowTitle(f"{self.cfg['name']}'s menu")
+        self.menu_win.open_at(page)
+
+    def open_config(self):
+        os.startfile(CONFIG_PATH)
 
     def open_customize(self):
         if self.customizer is None:
@@ -2514,6 +2504,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
 
     def on_update_found(self, info, manual):
         self.update_action.setText(f"⬆ Update to {info['version']}…")
+        self.update_action.setVisible(True)
         known = self.update_info and self.update_info["version"] == info["version"]
         self.update_info = info
         if not manual and (known or info["version"] == self.cfg.get("skip_version")):
@@ -2554,7 +2545,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
         card.failed(err)
         card.title.setText("❌ Update didn't download")
         card.place_above(self.x() + self.width() / 2, self.y())
-        self.say("The update didn't work. Try again later from the right-click menu.", 7)
+        self.say("The update didn't work. Try again later: right-click me → Menu → Settings.", 7)
 
     def on_update_downloaded(self, path):
         self.update_card.installing(self.update_info, self.cfg.get("name", "Bolt"))
@@ -2616,6 +2607,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
             self.earn_xp("chat")
         if not (skip_ha or skip_skills) and self.skill_mgr.try_handle(text, voice, first=True):
             return                                         # your own routines and shortcuts come before anything else
+        if OPEN_MENU.match(text.strip()):
+            return self.open_menu()
         m = SEND_TO.match(text.strip())
         if m:
             return self.send_by_name(m.group(1))
@@ -2625,7 +2618,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
             return self.chat.add(self.cfg["name"], f"💬 Sent to {self.link.display(dm[0])}: {dm[1]}", "#ffd84a")
         who = self.unknown_dm_target(text)
         if who:
-            names = ", ".join(self.link.display(k) for k in self.link.friends) or "none yet (right-click me → Bot friends…)"
+            names = ", ".join(self.link.display(k) for k in self.link.friends) or "none yet (right-click me → Menu → Friends → Bot friends…)"
             msg = f"I don't know a bot called {who}. My bot friends: {names}."
             self.chat.add(self.cfg["name"], msg)
             return self.say(msg, 7)
@@ -2823,7 +2816,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
             self.chat.note("/remind 10m stretch · /remind 3:30pm call mom · /remind daily 9am meds · "
                            "/reminders · /forget 2 · "
                            "/model qwen2.5:7b · /random · /open spotify · /hop [fly|jump|portal] · /voice on|off|zira|david · "
-                           "/skills · /friends · /send [friend] · /dm <friend> <message> · /ha turn off the kitchen light · /email · /connections · /trick [name] · /tricks · /listen [on|off|mics|mic <name>] · /notifications · /notify on|off|ignore <app>|unignore <app> · /clear · /mute · or just say "
+                           "/menu · /skills · /friends · /send [friend] · /dm <friend> <message> · /ha turn off the kitchen light · /email · /connections · /trick [name] · /tricks · /listen [on|off|mics|mic <name>] · /notifications · /notify on|off|ignore <app>|unignore <app> · /clear · /mute · or just say "
                            "\"remind me in 20 minutes to check the oven\"")
         elif cmd == "remind":
             when, _, what = rest.strip().partition(" ")
@@ -2868,12 +2861,14 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
             self.notify_command(cmd, rest.strip())
         elif cmd == "ha":
             if not self.ha.ready():
-                return self.chat.note("Home Assistant isn't set up. Right-click me → Connections…")
+                return self.chat.note("Home Assistant isn't set up. Right-click me → Menu → Settings → Connections…")
             self.ha_command(rest.strip(), False, forced=True)
         elif cmd in ("email", "mail"):
             self.mail.check(True)
         elif cmd == "connections":
             self.open_connections()
+        elif cmd == "menu":
+            self.open_menu(rest)
         elif cmd == "skills":
             if rest.strip().lower() == "reload":
                 n = self.skill_mgr.load()
@@ -2946,6 +2941,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
         if not self.cfg.get("notifications", True) or self.notify_ignored(name, app_id):
             return
         self.notes = (self.notes + [(time.time(), name, title, body)])[-20:]
+        if self.hold(name):
+            return
         if title.strip().lower() == name.strip().lower() and body:
             title, body = body, ""                    # some apps put their own name as the title
         short = body if len(body) <= 160 else body[:157] + "…"
@@ -3030,7 +3027,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
     def send_by_name(self, who):
         fid = self.find_friend(who)
         if who.strip() and not fid:
-            return self.say(f"I don't have a bot friend called {who.strip()}. Right-click me → Bot friends…", 5)
+            return self.say(f"I don't have a bot friend called {who.strip()}. Right-click me → Menu → Friends → Bot friends…", 5)
         self.send_files_dialog(fid)
 
     def share_to_phone(self):
@@ -3084,7 +3081,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
     def on_ha_status(self, ok, msg):
         print("home assistant:", msg)
         if not ok and "rejected" in msg:
-            self.say(msg + " Right-click me → Connections… to fix it.", 8)
+            self.say(msg + " Right-click me → Menu → Settings → Connections… to fix it.", 8)
 
     def ha_command(self, text, voice, forced=False):
         def work():
@@ -3107,6 +3104,10 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
 
     def on_new_mail(self, items):
         if not items or not self.cfg.get("email_announce", True):
+            return
+        if self.quiet:
+            for frm, _ in items:
+                self.hold(f"email ({frm})")
             return
         if len(items) == 1:
             frm, subj = items[0]
@@ -3366,7 +3367,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
 
     # ---------------------------------------------------------------- random conversations
     def auto_conversation(self):
-        if not self.chat.isVisible() and self.state not in ("alert", "drag", "crash", "popcorn") and not self.task_active:
+        if not self.chat.isVisible() and self.state not in ("alert", "drag", "crash", "popcorn") and not self.task_active and not self.quiet:
             self.start_conversation()
         mins = float(self.cfg.get("conversation_minutes") or 0)
         if mins > 0 and not self.cfg.get("muted"):
@@ -3422,7 +3423,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMi
                 self.toggle_chat()
 
     def chatter(self):
-        if not self.chat.isVisible() and self.state not in ("alert", "drag", "crash", "popcorn") and not self.task_active:
+        if not self.chat.isVisible() and self.state not in ("alert", "drag", "crash", "popcorn") and not self.task_active and not self.quiet:
             self.ask_one_liner(random.choice([
                 "Make a short, funny remark about life on the taskbar.",
                 "Say something encouraging to the user, who is working at their computer.",
