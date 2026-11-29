@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- "what's the weather": roughly where the phone is, only when asked -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- the voice chat: only used while it's on screen -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- updates from GitHub: Android still asks before installing one -->

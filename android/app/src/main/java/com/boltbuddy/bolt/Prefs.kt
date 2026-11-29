@@ -58,6 +58,11 @@ object Prefs {
     /** The pet game, saved by Pet. */
     var pet: String get() = str("pet", "{}"); set(v) = put("pet", v)
 
+    // ---- weather
+    var weatherCity: String get() = str("weather_city", ""); set(v) = put("weather_city", v)
+    /** Use the phone's (approximate) location for "what's the weather". Android asks first, and no means no. */
+    var weatherHere: Boolean get() = sp.getBoolean("weather_here", true); set(v) = put("weather_here", v)
+
     // ---- updates from GitHub
     var updateCheck: Boolean get() = sp.getBoolean("update_check", true); set(v) = put("update_check", v)
     var updateChecked: Long get() = sp.getLong("update_checked", 0L); set(v) = put("update_checked", v)

@@ -104,7 +104,7 @@ class AssistActivity : Activity() {
         front = false
         main.removeCallbacks(tick)
         if (st == St.LISTENING) quiet("Tap the mic to talk.")
-        else if (st == St.WORKING) quiet("Tap the mic to talk.")
+        else if (st == St.WORKING && !chat.busy) quiet("Tap the mic to talk.")
         Voice.chatting = false
         BoltService.instance?.setChatOpen(false)
         if (isFinishing) Voice.stop()
@@ -266,6 +266,7 @@ class AssistActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, got: IntArray) {
         super.onRequestPermissionsResult(code, perms, got)
+        chat.onPermission(code, got)
         if (code != REQ_MIC) return
         asking = false
         if (granted()) wanted = true

@@ -183,6 +183,14 @@ class SettingsActivity : Activity() {
         tricks.setOnCheckedChangeListener { _, c -> Prefs.trickMinutes = if (c) 15 else 0 }
         col.addView(tricks)
 
+        val here = CheckBox(this).apply { text = "Use my location for the weather"; setTextColor(Color.WHITE); isChecked = Prefs.weatherHere && Weather.mayLocate(this@SettingsActivity) }
+        here.setOnCheckedChangeListener { _, c ->
+            Prefs.weatherHere = c
+            if (c && !Weather.mayLocate(this)) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), ChatPanel.REQ_PLACE)
+        }
+        col.addView(here)
+        col.addView(label("Only when you ask, and only roughly where you are (about a kilometre). It goes to Open-Meteo for the forecast and to Android for the town's name, not to your PC.", "#8f98a8"))
+
         header("8. Updates")
         col.addView(label("${Prefs.name} ${Updater.installed(this)}. Updates come from GitHub, and Android always asks before installing one."))
         val upd = CheckBox(this).apply { text = "Check for updates once a day"; setTextColor(Color.WHITE); isChecked = Prefs.updateCheck }

@@ -34,6 +34,8 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         val log = SpannableStringBuilder()
         private const val REQ_SPEECH = 7
         private const val REQ_UNLOCK = 8
+        const val REQ_PLACE = 10
+        private var askedCity = 0L          // when he last asked which city
         /** Waiting for your fingerprint or PIN before this file is fetched: home, file, when. */
         private var locked: Triple<String, JSONObject, Long>? = null
         /** He just asked "when?": what the reminder is about, and when he asked. */
@@ -203,6 +205,8 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             return
         }
         if (busy) return note("Hang on, I'm still thinking…")
+        if (Weather.asked(text)) return weather(text)
+        if (System.currentTimeMillis() - askedCity < 120_000) Weather.followUp(text)?.let { return forecast(it, it, answering = true) }
         // one of the PC's skills, if it can be reached right now
         if (Sync.on && BotLink.isOnline(Prefs.shareHome)) askPc(text, false) { chat(text) } else chat(text)
     }
@@ -289,6 +293,84 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             log.replace(streamStart, log.length, "(no answer)\n"); note(err)
             if (voice) Voice.say("I can't reach my brain right now.")
         })
+    }
+
+    // ------------------------------------------------------------ weather
+    private fun weather(text: String) {
+        val place = Weather.place(text)
+        when {
+            place != null -> forecast(text, place)
+            !Prefs.weatherHere -> noPlace(text)
+            Weather.mayLocate(act) -> here(text)
+            else -> {
+                busy = true
+                weatherText = text
+                act.requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), REQ_PLACE)
+            }
+        }
+    }
+
+    private var weatherText: String? = null
+
+    /** The activity passes its onRequestPermissionsResult here. */
+    fun onPermission(req: Int, got: IntArray) {
+        if (req != REQ_PLACE) return
+        val text = weatherText ?: return
+        weatherText = null
+        busy = false
+        if (Weather.mayLocate(act)) here(text)
+        else {
+            if (got.isNotEmpty()) Prefs.weatherHere = false          // you said no: don't ask again
+            noPlace(text)
+        }
+    }
+
+    private fun noPlace(text: String) {
+        if (Prefs.weatherCity.isNotEmpty()) return forecast(text, Prefs.weatherCity)
+        askedCity = System.currentTimeMillis()
+        weatherAsk = text
+        boltSays("Which city? You can say a city and state, or a ZIP code, and I'll remember it.")
+    }
+
+    private var weatherAsk: String? = null
+
+    private fun here(text: String) {
+        busy = true
+        Weather.locate(act) { spot ->
+            busy = false
+            if (spot == null) {
+                if (Prefs.weatherCity.isEmpty()) note("I couldn't tell where the phone is. Is its location turned on?")
+                noPlace(text)
+            } else background({ Weather.here(act, text, spot) }) { boltSays(it) }
+        }
+    }
+
+    private fun forecast(text: String, place: String, answering: Boolean = false) {
+        val question = if (answering) weatherAsk ?: "weather" else text
+        background({
+            val spot = Weather.geocode(place)
+            if (spot == null) null else Weather.forecast(question, spot).also { if (Prefs.weatherCity.isEmpty()) Prefs.weatherCity = place }
+        }) { said ->
+            when {
+                said != null -> { askedCity = 0; weatherAsk = null; boltSays(said) }
+                answering -> { askedCity = 0; weatherAsk = null; chat(text) }        // it wasn't a place after all
+                else -> {
+                    askedCity = System.currentTimeMillis(); weatherAsk = text
+                    boltSays("I couldn't find a place called $place. Try the city and state, or a ZIP code.")
+                }
+            }
+        }
+    }
+
+    private fun <T> background(work: () -> T, then: (T) -> Unit) {
+        busy = true
+        Thread {
+            val res = try { Result.success(work()) } catch (e: Exception) { Result.failure(e) }
+            act.runOnUiThread {
+                busy = false
+                res.fold(then) { boltSays("I couldn't reach the weather. Is the phone online?") }
+            }
+        }.start()
     }
 
     private fun setReminder(r: Parse.Rem.Ok) {

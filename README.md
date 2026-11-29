@@ -363,6 +363,7 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
 - **Make him the phone's assistant:** app **Settings** → *Hold the side button to talk* → **Make Bolt my phone's assistant**, and pick Bolt (Samsung: *Digital assistant app → Other apps → Bolt*, then *Advanced features → Side button → Long press → Digital assistant*).
   - Holding the button opens a voice chat (`AssistActivity.kt`): he listens, answers out loud and listens again. He stops when you go quiet, or say "that's all" or "bye". Tap the mic to cut in. You can also type.
   - Everything the chat box does works: questions, reminders, messages to bot friends, your PC's skills. It doesn't read your screen, the microphone is only on while the voice chat is open, and a locked phone asks you to unlock first.
+- **Weather on the phone:** "what's the weather", "will it rain tomorrow", "weather in Tifton Georgia", "weather 31793". The phone looks it up itself (`Weather.kt`, Open-Meteo), so it works away from your PC. For "here" it can use the phone's rough location: Android asks the first time, and it's a tick box in **Settings → Extras**. Say no and it uses the first city you give it.
 - **Chat needs your Ollama server**, so the phone has to be on the same Wi-Fi (`ollama_url`, e.g. `http://192.168.2.5:11434`).
 - **Bot friends (files to and from the phone):** tap **👥 Friends** in the app.
   - **Pair:** your PC's Bolt shows up under *Bots nearby*. Tap **Be friends**, then accept on the PC. Both screens show the same 6-digit code; only accept if they match.

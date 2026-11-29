@@ -99,7 +99,7 @@ object Voice {
     fun say(text: String) {
         said++
         if (!Prefs.voiceOn) return
-        val clean = text.replace(Regex("[\\p{So}\\p{Cn}*_#`]"), "").trim()
+        val clean = text.replace(Regex("°[FC]?"), " degrees").replace(Regex("[\\p{So}\\p{Cn}*_#`]"), "").trim()
         if (clean.isEmpty()) return
         problem = null
         if (!ready) {

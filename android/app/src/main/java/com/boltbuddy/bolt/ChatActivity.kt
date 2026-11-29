@@ -48,6 +48,11 @@ class ChatActivity : Activity() {
         if (i.getBooleanExtra("listen", false)) chat.listen()
     }
 
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, got: IntArray) {
+        super.onRequestPermissionsResult(code, perms, got)
+        chat.onPermission(code, got)
+    }
+
     @Deprecated("old API, fine for this")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
