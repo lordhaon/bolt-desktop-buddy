@@ -34,6 +34,7 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -154,6 +155,7 @@ class BotLink(QObject):
     hello = Signal(str, str)             # friend name, text
     message = Signal(str, str, str)      # friend id, friend's display name (nickname if set), text
     friends_changed = Signal()
+    mismatch = Signal(str)               # friend id: their messages can't be read any more, so pair again
     fetched = Signal(dict)               # one of your own devices got a file: {fid, path, size, ok}
     sync_request = Signal(dict)          # one of your own devices: {token, fid, obj}; answer with decide(token, reply)
 
@@ -190,6 +192,7 @@ class BotLink(QObject):
         self._keys = {}                  # friend id -> derived AES key (memory only)
         self.nearby = {}                 # id -> {name, host, ip, port, seen}
         self.online = {}                 # friend id -> last seen time
+        self.stale = set()               # friends whose pairing doesn't match any more
         self._waits = {}                 # token -> {"event", "answer", ...}
         self._uploads = {}               # token -> incoming transfer
         self._seen_nonces = {}
@@ -249,6 +252,7 @@ class BotLink(QObject):
         self.friends.pop(fid, None)
         self._keys.pop(fid, None)
         self.online.pop(fid, None)
+        self.stale.discard(fid)
         self.save_friends()
 
     def _kept(self, fid, pub):
@@ -256,6 +260,7 @@ class BotLink(QObject):
         old = self.friends.get(fid) or {}
         keep = {k: old[k] for k in ("nick", "auto_accept", "share", "skills", "files") if k in old} if old.get("pub") == pub else {}
         self._keys.pop(fid, None)
+        self.stale.discard(fid)
         return {"auto_accept": False, **keep}
 
     def _still_friends(self, fid):
@@ -429,7 +434,15 @@ class BotLink(QObject):
         f["ip"] = h.client_address[0]
         if path.startswith("/upload/"):
             return self._srv_upload(h, fid, key)
-        obj = json.loads(self.open_(key, self._read_body(h), path.encode()))
+        body = self._read_body(h)
+        try:
+            obj = json.loads(self.open_(key, body, path.encode()))
+        except InvalidTag:                         # one of us has a new key since we paired
+            if fid not in self.stale:
+                self.stale.add(fid)
+                self.mismatch.emit(fid)
+            raise LinkError("")                    # what phones already understand as this
+        self.stale.discard(fid)
         self._fresh(obj)
         if "addrs" in obj:
             addrs = clean_addrs(obj["addrs"])

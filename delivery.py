@@ -61,6 +61,7 @@ class DeliveryMixin:
         self.dm_unread = {}
         self.dm_wins = {}
         link.pair_request.connect(self.on_pair_request)
+        link.mismatch.connect(self.on_mismatch)
         self.setAcceptDrops(True)
         find_network_icon()
         self._portal_watch = QTimer(self, interval=500, timeout=self._portal_guard)
@@ -825,6 +826,11 @@ class DeliveryMixin:
             draw_parcel(p, s, 11, 12 + pose.get("by", 0))
 
     # ------------------------------------------------------------ pairing
+    def on_mismatch(self, fid):
+        f = self.link.friends.get(fid) or {}
+        self.say_logged(f"My pairing with {f.get('host') or self.link.display(fid)} doesn't match any more, so we can't talk or sync. "
+                        "To fix it: right-click me → Menu → Friends → Pair again.", 15)
+
     def on_pair_request(self, r):
         card = DeliveryCard()
         card.title.setText(f"🤝 {r['name']} wants to be bot friends")

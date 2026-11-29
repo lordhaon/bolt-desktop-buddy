@@ -1,5 +1,5 @@
 """TEMPLATE: copy this file to a name without the leading underscore (e.g. greet_dog.py),
-edit it, then right-click Bolt -> Skills… -> Reload.
+edit it, then right-click Bolt -> Menu… -> Skills -> Reload skills.
 
 Files starting with "_" are ignored, so this one does nothing until you copy it.
 """

@@ -1,11 +1,13 @@
 """Bolt's menu: one window with a page for everything (right-click → Menu…). The pages call the same code as chat and voice."""
 import os
 import re
+import tempfile
 import threading
 import time
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
                                QTextEdit, QVBoxLayout, QWidget)
@@ -43,9 +45,29 @@ QPushButton:disabled { color:#777; background:#2a2f3a; }
 QPushButton:checked { background:#1f4a6e; border:1px solid #6ec6ff; }
 QPushButton#go { background:#2f7d4f; }
 QPushButton#go:hover { background:#3a9a61; }
+QCheckBox::indicator, QListWidget::indicator { width:15px; height:15px; border:1px solid #8f98a8; border-radius:4px; background:#0f1720; }
+QCheckBox::indicator:checked, QListWidget::indicator:checked { background:#2f7d4f; border-color:#3a9a61; image:url(TICK); }
+QScrollBar:vertical { background:transparent; width:10px; margin:0; }
+QScrollBar::handle:vertical { background:#4a5366; border-radius:4px; min-height:24px; }
+QScrollBar::add-line, QScrollBar::sub-line { height:0; width:0; }
+QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
 QProgressBar { background:#2a2f3a; border:1px solid #3d4452; border-radius:6px; height:14px; text-align:center; color:#e6e6e6; }
 QProgressBar::chunk { background:#2f7d4f; border-radius:5px; }
 """
+
+
+def tick():
+    """Where the check mark's picture is (stylesheets can only use a file)."""
+    path = os.path.join(tempfile.gettempdir(), "bolt_tick.png")
+    pm = QPixmap(30, 30)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor("#ffffff"), 4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.drawPolyline([QPointF(7, 16), QPointF(13, 22), QPointF(23, 9)])
+    p.end()
+    pm.save(path)
+    return path.replace("\\", "/")
 
 
 def button(text, fn, go=False, tip=""):
@@ -676,6 +698,127 @@ class ClipboardPage(Page):
         self.win.ask(self.SKILL, text, self.out.setPlainText)
 
 
+# ------------------------------------------------------------ skills
+class SkillsPage(Page):
+    TITLE, ICON = "Skills", "🧩"
+    HELP = "What he can do besides chat. Untick one to turn it off; it saves at once."
+
+    def build(self):
+        self.list = QListWidget()
+        self.list.currentItemChanged.connect(lambda *_: self.show_skill())
+        self.list.itemChanged.connect(self.toggled)
+        self.name, self.about = label(name="title"), label()
+        self.phone = QCheckBox("📱 Also works from my phone")
+        self.phone.setToolTip("For a phone you've ticked \"Let it use my skills\" for in Bot friends.")
+        self.phone.clicked.connect(self.set_phone)
+        self.page_btn = button("Open its page", self.open_page, True)
+        self.examples = QListWidget()
+        self.examples.setWordWrap(True)
+        self.examples.itemClicked.connect(lambda it: self.try_it(it.text()) if it.data(Qt.UserRole) else None)
+        right = QVBoxLayout()
+        right.addWidget(self.name)
+        right.addWidget(self.about)
+        right.addWidget(self.phone)
+        right.addLayout(row(self.page_btn, None))
+        self.say_head = label("Things to say", "h")
+        right.addWidget(self.say_head)
+        right.addWidget(self.examples, 1)
+        right.addWidget(label("Click one to put it in the chat box. Nothing happens until you press Enter.", "help"))
+        box = QHBoxLayout()
+        box.addWidget(self.list, 2)
+        box.addLayout(right, 3)
+        self.lay.addLayout(box, 1)
+        self.lay.addLayout(row(button("Open skills folder", self.open_folder), button("Reload skills", self.reload), None))
+        self.note = label("Make your own: copy _example_skill.py in the skills folder, edit it, then press Reload skills.", "help")
+        self.lay.addWidget(self.note)
+
+    def key(self):
+        it = self.list.currentItem()
+        return it.data(Qt.UserRole) if it else None
+
+    def sk(self):
+        return next((s for s in self.bot.skill_mgr.skills if s.key == self.key()), None)
+
+    def refresh(self):
+        pick, mgr = self.key(), self.bot.skill_mgr
+        self.list.blockSignals(True)
+        self.list.clear()
+        for s in sorted(mgr.skills, key=lambda s: s.name.lower()):
+            it = QListWidgetItem(s.name)
+            it.setData(Qt.UserRole, s.key)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if mgr.enabled(s) else Qt.Unchecked)
+            self.list.addItem(it)
+        for key in mgr.errors:
+            it = QListWidgetItem(f"⚠ {key}.py didn't load")
+            it.setData(Qt.UserRole, key)
+            self.list.addItem(it)
+        keys = [self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())]
+        self.list.setCurrentRow(keys.index(pick) if pick in keys else 0)
+        self.list.blockSignals(False)
+        self.show_skill()
+
+    def my_page(self):
+        return next((p.TITLE for p in self.win.pages.values() if p.SKILL and p.SKILL == self.key()), "Focus timer" if self.key() == "focus" else None)
+
+    def show_skill(self):
+        s, key = self.sk(), self.key()
+        self.examples.clear()
+        for w in (self.phone, self.say_head, self.examples):
+            w.setVisible(bool(s))
+        self.page_btn.setVisible(bool(s and self.my_page()))
+        if not s:
+            self.name.setText(f"{key}.py" if key else "")
+            return self.about.setText(self.bot.skill_mgr.errors.get(key, ""))
+        self.name.setText(s.name)
+        self.about.setText(s.description)
+        self.phone.setChecked(key in self.bot.phone_skills())
+        for e in s.examples:
+            it = QListWidgetItem(e)
+            it.setData(Qt.UserRole, True)
+            self.examples.addItem(it)
+
+    def toggled(self, it):
+        on = it.checkState() == Qt.Checked
+        self.bot.set_skill(it.data(Qt.UserRole), on)
+        self.note.setText(f"{it.text()} is {'on' if on else 'off'}.")
+
+    def set_phone(self, on):
+        if self.key():
+            self.bot.set_phone_skill(self.key(), on)
+            self.note.setText(f"{self.sk().name} {'works' if on else 'does not work'} from your phone now.")
+
+    def open_page(self):
+        if self.my_page():
+            self.win.open_at(self.my_page())
+
+    def try_it(self, text):
+        def go():
+            chat = self.bot.chat
+            if not chat.isVisible():
+                self.bot.toggle_chat()
+            chat.input.setText(text)
+            chat.activateWindow()
+            chat.input.setFocus()
+        self.win.then(go)()
+
+    def reload(self):
+        n = self.bot.skill_mgr.load()
+        self.refresh()
+        bad = len(self.bot.skill_mgr.errors)
+        self.note.setText(f"{n} skills loaded." + (f" {bad} didn't load." if bad else ""))
+
+    def open_folder(self):
+        """Your skills folder, with the example skill copied in so you have something to start from."""
+        import shutil
+        from skills import BUILTIN_SKILLS_DIR, SKILLS_DIR
+        SKILLS_DIR.mkdir(parents=True, exist_ok=True)
+        ex = SKILLS_DIR / "_example_skill.py"
+        if not ex.exists() and (BUILTIN_SKILLS_DIR / "_example_skill.py").exists():
+            shutil.copy(BUILTIN_SKILLS_DIR / "_example_skill.py", ex)
+        os.startfile(SKILLS_DIR)
+
+
 # ------------------------------------------------------------ play
 class PlayPage(Page):
     TITLE, ICON = "Play", "🎪"
@@ -698,11 +841,12 @@ class PlayPage(Page):
 
 # ------------------------------------------------------------ friends and settings
 class FriendsPage(Page):
-    TITLE, ICON = "Friends & phone", "🤝"
+    TITLE, ICON, TICKS = "Friends & phone", "🤝", True
 
     def build(self):
-        self.list = label()
-        self.lay.addWidget(self.list)
+        self.area = QVBoxLayout()
+        self.lay.addLayout(self.area)
+        self.shown = None
         for text, fn, about in (("Bot friends…", self.bot.open_friends, "Pair with bots and phones, message them, and choose what your own phone may do."),
                                 ("Send files to a friend…", self.bot.send_files_dialog, "You can also drop files on him."),
                                 ("Share setup to phone (QR)…", self.bot.share_to_phone, "Copies his name, look, AI and voice to the phone app.")):
@@ -710,9 +854,35 @@ class FriendsPage(Page):
         self.lay.addStretch(1)
 
     def refresh(self):
-        fr = self.bot.link.friends
-        self.list.setText("\n".join(f"{'🟢' if self.bot.link.is_online(k) else '⚪'}  {self.bot.link.display(k)}" + ("   📱 shares this bot" if f.get("share") else "") for k, f in fr.items())
-                          or "No friends yet.")
+        link, rows = self.bot.link, []
+        for k, f in link.friends.items():
+            text = f"{'🟢' if link.is_online(k) else '⚪'}  {link.display(k)}" + (f" ({f['host']})" if f.get("host") else "")
+            text += "   ⚠ the pairing doesn't match any more" if k in link.stale else "   📱 shares this bot" if f.get("share") else ""
+            rows.append((k, text))
+        if rows == self.shown:
+            return
+        self.shown = rows
+        while self.area.count():
+            w = self.area.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        for k, text in rows:
+            w = QWidget()
+            w.setObjectName("inner")
+            lay = row((label(text), 1), button("Pair again", lambda k=k: self.pair(k), k in link.stale, "Only needed if you two can't talk. What you set for them stays."))
+            lay.setContentsMargins(0, 0, 0, 0)
+            w.setLayout(lay)
+            self.area.addWidget(w)
+        if not rows:
+            self.area.addWidget(label("No friends yet."))
+        self.win.reskin()
+
+    def pair(self, fid):
+        link = self.bot.link
+        near, f = link.nearby.get(fid) or {}, link.friends.get(fid) or {}
+        ip = near.get("ip") or f.get("ip")
+        if ip:
+            self.bot.start_pair(ip, near.get("port") or f.get("port"))
 
 
 class SettingsPage(Page):
@@ -729,7 +899,6 @@ class SettingsPage(Page):
             self.lay.addWidget(c)
         self.lay.addSpacing(6)
         for text, fn, about in (("Customize…", bot.open_customize, "His look, name, voice, personality and theme."),
-                                ("Skills…", bot.open_skills, "Turn skills on or off, and choose which work from your phone."),
                                 ("Connections…", bot.open_connections, "Home Assistant and email."),
                                 ("Ignore notifications from…", bot.ignore_apps_dialog, "Apps he shouldn't pass on."),
                                 ("Setup…", bot.run_setup, "The setup wizard: AI, voice models, start with Windows."),
@@ -747,7 +916,7 @@ class SettingsPage(Page):
         self.version.setText(f"Version {VERSION}" + (f". Version {u['version']} is waiting: press Check for updates." if u else ""))
 
 
-PAGES = [HomePage, RemindersPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ClipboardPage, PlayPage, FriendsPage, SettingsPage]
+PAGES = [HomePage, RemindersPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ClipboardPage, SkillsPage, PlayPage, FriendsPage, SettingsPage]
 
 
 class BoltMenu(QDialog):
@@ -759,7 +928,7 @@ class BoltMenu(QDialog):
         self.setWindowTitle(f"{bot.cfg['name']}'s menu")
         self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
-        self.setStyleSheet(STYLE)
+        self.setStyleSheet(STYLE.replace("url(TICK)", f"url({tick()})"))
         self.resize(820, 600)
         self.setMinimumSize(700, 500)
         self.answered.connect(lambda fn, text: fn(text))

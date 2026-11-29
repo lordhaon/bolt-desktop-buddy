@@ -48,7 +48,6 @@ from mailcheck import INTENT as MAIL_INTENT, MailChecker
 from connections import ConnectionsWindow
 from secrets_store import get_secret, read_secret
 from skills import SkillManager
-from skills_window import SkillsWindow
 from share_setup import ShareSetupDialog
 from secrets_store import set_secret
 import botlink
@@ -1216,7 +1215,6 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, FocusMi
         self._stream_chat = stream_chat
         self.skill_mgr = SkillManager(self, save_config)
         self.skill_mgr.reply.connect(self.on_skill_reply)
-        self.skills_win = None
         self.menu_win = None
         self.notes = []            # recent Windows notifications: (time, app, title, body)
         self.note_watcher = NotificationWatcher()
@@ -3063,20 +3061,19 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, FocusMi
         self.say(reply, max(5, min(30, len(reply) / 14)))
 
     def open_skills(self):
-        if self.skills_win and self.skills_win.isVisible():
-            return self.skills_win.raise_()
-        self.skills_win = SkillsWindow(self.skill_mgr, self.cfg.get("skills_disabled") or [], phone=self.phone_skills())
-        themes.track(self.skills_win)
-        self.skills_win.saved.connect(self.save_skills)
-        self.skills_win.show()
-        self.skills_win.raise_()
-        self.skills_win.activateWindow()
+        self.open_menu("skills")
 
-    def save_skills(self, disabled):
-        self.cfg["skills_disabled"] = disabled
-        self.cfg["phone_skills"] = sorted(self.skills_win.phone)
+    def set_skill(self, key, on):
+        off = set(self.cfg.get("skills_disabled") or [])
+        (off.discard if on else off.add)(key)
+        self.cfg["skills_disabled"] = sorted(off)
         save_config(self.cfg)
-        self.say(f"Skills saved. I know {len(self.skill_mgr.skills) - len(disabled)} tricks of the trade now.", 4)
+
+    def set_phone_skill(self, key, on):
+        mine = set(self.phone_skills())
+        (mine.add if on else mine.discard)(key)
+        self.cfg["phone_skills"] = sorted(mine)
+        save_config(self.cfg)
 
     def on_ha_status(self, ok, msg):
         print("home assistant:", msg)
@@ -3155,13 +3152,16 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, FocusMi
             self._reminders_ok = False
             return []
 
+    def write_reminders(self):
+        tmp = REMINDERS_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.reminders, indent=2), encoding="utf-8")
+        os.replace(tmp, REMINDERS_PATH)
+
     def save_reminders(self):
         """Write atomically so a crash or restart mid-write can never wipe the list."""
         try:
             self.stamp_shared()
-            tmp = REMINDERS_PATH.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.reminders, indent=2), encoding="utf-8")
-            os.replace(tmp, REMINDERS_PATH)
+            self.write_reminders()
             return True
         except Exception as e:
             self.say(f"Uh oh, I couldn't save your reminders: {e}", 10)

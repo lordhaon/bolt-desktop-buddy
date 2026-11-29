@@ -70,7 +70,7 @@ card shows.
   Each time it says something about it, either a canned line or one the AI writes, and it
   counts repeat drops. Flick sideways as you let go to throw it. Clicking it while it's
   down gets a complaint. To add your own lines, edit `OUCH`, `OUCH_REPEAT`, `POKE` and `PICKUP` in `bot.py`.
-- **Right-click** the bot or the tray icon: a short menu: Menu…, Chat, Listen now, Come here, Muted and Quit. **Menu…** opens one window with a page for everything: Home (level and hats), Reminders, Focus timer, Habits, Routines, Shortcuts, Clipboard, Play, Friends & phone and Settings. (Also `/menu`, or "open your menu".)
+- **Right-click** the bot or the tray icon: a short menu: Menu…, Chat, Listen now, Come here, Muted and Quit. **Menu…** opens one window with a page for everything: Home (level and hats), Reminders, Focus timer, Habits, Routines, Shortcuts, Clipboard, Skills, Play, Friends & phone and Settings. (Also `/menu`, or "open your menu".)
 - Chat commands: `/remind 10m stretch`, `/remind 3:30pm call mom`, `/reminders`,
   `/model qwen2.5:7b`, `/clear`, `/mute`, `/help`.
   Plain English also works, for example:
@@ -228,7 +228,7 @@ It works by reading Windows' own notification list (`wpndatabase.db`) read-only,
 Notifications from apps whose Windows notifications are turned off won't show up.
 
 ## Skills
-Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-click → **Menu…** → Settings → **Skills…** to turn them on or off and see examples.
+Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-click → **Menu…** → **Skills** to turn them on or off and see examples.
 
 | skill | try saying |
 |---|---|
@@ -262,8 +262,8 @@ Anything no skill handles goes to the chat AI as usual.
 
 **Make your own:** each skill is one small Python file in the `skills` folder. Copy `skills/_example_skill.py`
 to a new name (no leading `_`), set `NAME`, `EXAMPLES`, a `PATTERN` regex for when it should run, and a
-`run(text, match, ctx)` that returns what Bolt should say (or `None` to let the AI answer). Then click **Reload** in the
-Skills window. The template explains `ctx`: settings, asking the AI, making Bolt do tricks, and so on.
+`run(text, match, ctx)` that returns what Bolt should say (or `None` to let the AI answer). Then click **Reload skills** in the
+menu's Skills page. The template explains `ctx`: settings, asking the AI, making Bolt do tricks, and so on.
 
 ## Home Assistant
 Right-click Bolt → **Menu…** → Settings → **Connections (Home Assistant, email)…** → *Home Assistant* tab:

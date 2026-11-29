@@ -45,10 +45,12 @@ class SharingMixin:
         """Note what's changed here. Called whenever reminders are saved, and before every sync."""
         if not self.sharing:
             return
-        now = int(time.time() * 1000)
+        now, new = int(time.time() * 1000), any(not r.get("id") for r in self.reminders)
         sync_core.stamp_reminders(self.sync_state, self.reminders, now)
         sync_core.stamp_profile(self.sync_state, self._my_profile(), now, first=1, norm_look=self._norm_look)
         self._save_sync()
+        if new:
+            self.write_reminders()       # keep the ids: after a restart they'd look like different reminders
 
     def _my_profile(self):
         return {"name": self.cfg.get("name", "Bolt"), "look": self._norm_look(self.cfg.get("look")),

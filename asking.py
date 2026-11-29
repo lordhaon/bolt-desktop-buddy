@@ -68,7 +68,7 @@ class AskingMixin:
         from skills import SkillContext
         for sk, m in self.skill_mgr.candidates(text):
             if sk.key not in allowed:        # don't let a looser skill answer instead ("lock my pc" isn't asking how it's doing)
-                return {"handled": True, "say": f"My {sk.name} skill is off for phones. You can turn it on at the PC: right-click me, Menu, Settings, Skills."}
+                return {"handled": True, "say": f"My {sk.name} skill is off for phones. You can turn it on at the PC: right-click me, Menu, Skills."}
             try:
                 r = sk.module.run(text, m, SkillContext(self.skill_mgr, sk, phone=True))
             except Exception as e:
