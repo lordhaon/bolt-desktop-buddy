@@ -2,7 +2,7 @@
 
 A device asks over the bot link (a sealed /sync request), about every 20 seconds and right after a change there.
 Only a friend you've marked as your own device ("share" in the friends list) gets an answer; everyone else is refused.
-Shared: reminders, name, look, theme, personality. Never shared: keys, passwords, voice and other settings.
+Shared: reminders, name, look, theme, personality, and the pet game's progress. Never shared: keys, passwords, voice and other settings.
 The rules for merging are in sync_core.py.
 """
 import json
@@ -89,6 +89,7 @@ class SharingMixin:
 
     def _apply_shared(self):
         self._save_sync()
+        self.pet_changed()
         merged = sync_core.to_reminders(self.sync_state, self.reminders)
         reminders_changed = merged != self.reminders
         self.reminders = merged

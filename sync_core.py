@@ -5,7 +5,8 @@ No Qt and no Windows here (the phone has the same rules in Sync.kt), so a "home"
 The shared state (plain JSON, times in epoch milliseconds):
   {"rem":  {id: {"d": due, "t": text, "r": "" | "daily" | "weekdays" | "weekly:N"}     a live reminder
                 {"x": when it went away, "f": 1 if it went off, 0 if you deleted it}},  a finished one
-   "prof": {"name" | "look" | "personality" | "theme": {"v": value, "u": when you changed it}}}
+   "prof": {"name" | "look" | "personality" | "theme": {"v": value, "u": when you changed it}},
+   "pet":  the pet game's progress (pet_core.py)}
 
 Merging:
   * A finished reminder always wins (ids are never reused), so deleting on one device can't be undone by another.
@@ -17,6 +18,8 @@ import hashlib
 import json
 import re
 import uuid
+
+import pet_core
 
 PROFILE = ("name", "look", "personality", "theme")
 THEMES = ("auto", "tech", "forest")
@@ -32,7 +35,7 @@ def new_id():
 
 
 def empty():
-    return {"rem": {}, "prof": {}}
+    return {"rem": {}, "prof": {}, "pet": pet_core.empty()}
 
 
 def _ms(v):
@@ -87,6 +90,7 @@ def clean(state):
             v, u = clean_value(key, e.get("v")), _ms(e.get("u"))
             if v is not None and u is not None:
                 out["prof"][key] = {"v": v, "u": u}
+    out["pet"] = pet_core.clean(state.get("pet"))
     return out
 
 
@@ -125,7 +129,7 @@ def stamp_profile(state, values, now, first=0, norm_look=None):
 
 def merge(mine, theirs, now, theirs_win=False):
     """Returns (merged state, reminders that just went off on the other device and should show here too)."""
-    out = {"rem": dict(mine["rem"]), "prof": dict(mine["prof"])}
+    out = {"rem": dict(mine["rem"]), "prof": dict(mine["prof"]), "pet": pet_core.merge(mine["pet"], theirs["pet"], theirs_win)}
     show = []
     for k, t in theirs["rem"].items():
         m = out["rem"].get(k)

@@ -7,7 +7,7 @@ datas = [("skills/*.py", "skills"), ("media_watch.ps1", "."), ("send_alert.ps1",
 binaries = []
 hidden = [
     # built-in skills are loaded from files at runtime, so PyInstaller can't see what they import
-    "psutil", "webbrowser", "ast", "operator", "string", "urllib.parse", "ctypes.wintypes",
+    "psutil", "webbrowser", "difflib", "apps", "ast", "operator", "string", "urllib.parse", "ctypes.wintypes",
     "reminders", "skills", "win32com.client", "win32cred", "win32timezone", "win32gui", "win32con", "pythoncom",
     "truststore", "qrcode", "setup_wizard", "modeldl", "send_with_bolt", "updater", "version",
 ]

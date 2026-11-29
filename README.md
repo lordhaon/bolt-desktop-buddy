@@ -241,10 +241,19 @@ Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-clic
 | Web search | "search for cheap flights", "youtube lofi beats", "look up Nikola Tesla on wikipedia" |
 | Time & date | "what time is it", "what's the date", "how many days until christmas" |
 | Games of chance | "flip a coin", "roll a d20", "pick a number between 1 and 50", "magic 8 ball…", "rock paper scissors" |
+| Open my stuff | "when I say work mode, open Spotify, Notepad and github.com", "remember what I copied as my game folder", "open my game folder", "what can you open" |
+| Routines | "good morning", "good night", "make a routine called movie time: turn off the lights, set volume to 30, open Netflix", "add lock my pc to my good night routine" |
+| Clipboard helper | "summarize what I copied", "fix the spelling of what I copied", "translate what I copied to Spanish", "read my clipboard", "undo the clipboard" |
 | PC actions | "lock my pc", "take a screenshot", "open task manager", "open my downloads" |
 
 Timers pop up like reminders (Bolt flies to the card) and survive restarts. Lists and notes are saved in `skills/data/lists.json`.
 Anything no skill handles goes to the chat AI as usual.
+
+- **Open my stuff:** a name can open several apps, websites, folders and files. For a file or folder, copy it in Explorer first. Your names are in `skills/data/my_stuff.json`.
+- **Routines:** say the name by itself (or "run …"). A step is anything you'd ask him to do: another skill, a Home Assistant device, a trick, an app or one of your shortcuts, plus "say …" and "wait 5 seconds".
+  Good morning starts as the date, weather, today's reminders and your to-do list, and good night as tomorrow's reminders and rain. Change either one; "reset my good night routine" brings it back. They're in `skills/data/routines.json`.
+- **Clipboard helper:** rewritten text goes back on the clipboard, ready to paste. It only looks when you ask, saves nothing, and leaves alone what a password manager marked private. The text goes to your chat AI (so it leaves the PC only if you use a cloud one).
+- **From the phone**, routines run the steps that are allowed there, and nothing can be added or changed. Open my stuff is off for phones until you turn it on, and the clipboard stays on the PC.
 
 **Make your own:** each skill is one small Python file in the `skills` folder. Copy `skills/_example_skill.py`
 to a new name (no leading `_`), set `NAME`, `EXAMPLES`, a `PATTERN` regex for when it should run, and a
@@ -316,8 +325,11 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   - The phone takes on the PC's bot to begin with, and the two reminder lists are combined. After that the latest change wins, and a deleted reminder stays deleted.
   - It syncs about every 20 seconds and right after a change on the phone, at home or over a VPN. Out of reach, each keeps its own copy and catches up later.
   - A reminder goes off on both. Pressing **Done** on one doesn't close it on the other; **Snooze** adds it again on both.
-  - It goes over the encrypted bot link, and only to a device you've ticked. Keys, passwords, voice, chats and the pet game aren't shared.
-  - The code: `sync_core.py` (the rules, no Windows or Qt in it), `sharing.py`, and `Sync.kt` on the phone.
+  - It goes over the encrypted bot link, and only to a device you've ticked. Keys, passwords, voice and chats aren't shared.
+  - **The pet game comes along:** XP, level, coins, hats, decorations you own and best scores are one total on both, even when both earned some while apart. He wears the same hat on the PC.
+    On the PC, right-click → **Level, coins and hats** shows his level and lets you wear or buy hats. Spending time with him there earns XP too: clicking him (1), chatting (2), picking him up and throwing him (2), asking for a trick (3) and ticking off a reminder (4), each with a short rest in between.
+    Food, energy and mood, the mini-games and putting out decorations stay on the phone.
+  - The code: `sync_core.py` (the rules, no Windows or Qt in it), `sharing.py`, `pet_core.py` and `pet_game.py`, and `Sync.kt` and `Pet.kt` on the phone.
 - **Ask your PC from the phone:** for a phone you share the bot with, tick either of these in **Bot friends…** on the PC (both start off):
   - **Let it use my skills:** lists, weather, timers, PC status, calculator and so on, from the phone's chat box. Skills that act on the PC (lock, volume, opening things) are off for phones until you turn them on in **Skills…**.
   - **Allow file requests:** "find the insurance PDF and send it to me", "send me the last thing I downloaded", "get my latest screenshot". You get up to five matches to pick from, and the one you tap lands in `Downloads/Bolt Inbox`.
@@ -329,7 +341,7 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   - **Look after him:** 🍎 food, ⚡ energy and 💛 mood fade slowly (never to zero, and nothing bad happens). **Feed** him, throw the **Ball**, let him **Nap**, or tap him for a pat. Tap the stage to call him over.
   - **Games:** *Star Catch* (drag to steer, catch stars, dodge zaps) and *Copy Me* (repeat his moves).
   - **Coins and levels:** earn coins in the games, by tapping coins that drop on the stage, from a daily gift and by levelling up. Spend them in the **Shop** on food, hats and decorations.
-  - It's all saved on the phone only (`Pet.kt`, `PetArt.kt`, `GameActivity.kt`, `ShopActivity.kt`).
+  - It's saved on the phone, and shared with your PC if you turn that on (`Pet.kt`, `PetArt.kt`, `GameActivity.kt`, `ShopActivity.kt`).
 - **On the phone:**
   - **Chat** by typing or with the 🎙 button. Replies show in his bubble and are spoken. (When he's roaming, tap him to chat.)
   - **Long-press** for tricks and the menu.

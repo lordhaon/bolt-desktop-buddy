@@ -20,7 +20,7 @@ object SyncCore {
     }
     /** A setting (a look is a map, the rest are strings) and when it was changed. */
     data class Val(val v: Any, val u: Long)
-    data class State(val rem: Map<String, Rem> = emptyMap(), val prof: Map<String, Val> = emptyMap())
+    data class State(val rem: Map<String, Rem> = emptyMap(), val prof: Map<String, Val> = emptyMap(), val pet: Pet.Share = Pet.Share())
 
     fun newId() = UUID.randomUUID().toString().replace("-", "").take(16)
     private fun okMs(v: Long) = v in 0 until 100_000_000_000_000L
@@ -61,7 +61,7 @@ object SyncCore {
                 if (okMs(u)) prof[k] = Val(v, u)
             }
         }
-        return State(rem, prof)
+        return State(rem, prof, Pet.Share.parse(o?.optJSONObject("pet")))
     }
 
     fun json(s: State) = JSONObject().apply {
@@ -71,6 +71,7 @@ object SyncCore {
                        else JSONObject().put("x", e.x).put("f", if (e.f) 1 else 0))
             }
         })
+        put("pet", s.pet.json())
         put("prof", JSONObject().apply {
             s.prof.forEach { (k, e) -> put(k, JSONObject().put("v", (e.v as? Map<*, *>)?.let { JSONObject(it) } ?: e.v).put("u", e.u)) }
         })
@@ -129,7 +130,7 @@ object SyncCore {
             val m = prof[k]
             if (m == null || t.u > m.u || (theirsWin && t.u == m.u)) prof[k] = t
         }
-        return State(rem, prof) to show
+        return State(rem, prof, mine.pet.merge(theirs.pet, theirsWin)) to show
     }
 
     /** The reminder list this phone should have. */
@@ -188,7 +189,7 @@ object Sync {
 
     private fun stamped(): SyncCore.State {
         val s = state
-        val next = SyncCore.stampProfile(s, mine(), System.currentTimeMillis()) { Robot.fullLook(it) }
+        val next = SyncCore.stampProfile(s, mine(), System.currentTimeMillis()) { Robot.fullLook(it) }.let { it.copy(pet = it.pet.merge(Pet.share(), true)) }
         if (next != s) state = next
         return next
     }
@@ -230,6 +231,7 @@ object Sync {
         val (next, show) = SyncCore.merge(stamped(), SyncCore.parse(theirs), now, theirsWin = true)
         sent = next.takeIf { it == SyncCore.parse(theirs) } ?: asked
         state = next
+        Pet.take(next.pet)
         val list = SyncCore.toReminders(next)
         if (list != Prefs.reminders().sortedBy { it.due }) Prefs.saveReminders(list)
         if (applyProfile(next)) BoltService.instance?.let { it.reloadLook(); it.say("Fresh from the PC! How do I look?", 4) }

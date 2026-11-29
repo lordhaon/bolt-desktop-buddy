@@ -7,15 +7,20 @@ A skill file defines:
     EXAMPLES = ["what's the weather", "will it rain tomorrow in Boston"]
     PATTERN = re.compile(r"...", re.I)     # when this matches what you say/type, the skill runs
     PRIORITY = 50                          # optional: lower runs first when several match
+    FIRST = True                           # optional: asked before reminders, tricks and Home Assistant too
 
     def run(text, match, ctx):             # runs on a background thread
         return "the reply"                 # or None to pass ("not for me"), letting chat/AI answer
+
+    def wanted(text, match, ctx): ...      # optional: a quick second check after PATTERN; False means "not for me"
 
 `ctx` (SkillContext) gives you:
     ctx.settings            dict saved in config.json under skills.<file name>; call ctx.save() after changing it
     ctx.bot_name            Bolt's name
     ctx.ask_ai(prompt)      one-shot AI answer (blocking, returns text)
     ctx.on_ui(fn)           run fn on the UI thread (needed to touch Bolt himself)
+    ctx.call_ui(fn)         the same, but waits and returns the result (for the clipboard, say)
+    ctx.phone               True when your phone is asking (keep to what's fine from there)
     ctx.bot                 the Bot widget (only use it inside ctx.on_ui)
     ctx.data_dir            folder for files your skill keeps (skills/data)
 
@@ -50,11 +55,13 @@ class Skill:
         self.examples = list(getattr(module, "EXAMPLES", []))
         self.pattern = getattr(module, "PATTERN", None)
         self.priority = int(getattr(module, "PRIORITY", 50))
+        self.wanted = getattr(module, "wanted", None)
+        self.first = bool(getattr(module, "FIRST", False))
 
 
 class SkillContext:
-    def __init__(self, manager, skill):
-        self._m, self._skill = manager, skill
+    def __init__(self, manager, skill, phone=False):
+        self._m, self._skill, self.phone = manager, skill, phone
         self.bot = manager.bot
         self.data_dir = DATA_DIR
 
@@ -72,18 +79,29 @@ class SkillContext:
     def on_ui(self, fn):
         self._m.ui.emit(fn)
 
-    def ask_ai(self, prompt, timeout=60):
+    def call_ui(self, fn, timeout=5):
+        """Run fn on the UI thread and wait for what it returns."""
+        if threading.current_thread() is threading.main_thread():
+            return fn()
+        done, out = threading.Event(), {}
+
+        def go():
+            try:
+                out["r"] = fn()
+            except Exception as e:
+                out["e"] = e
+            done.set()
+        self._m.ui.emit(go)
+        if not done.wait(timeout):
+            raise TimeoutError("the window is busy")
+        if "e" in out:
+            raise out["e"]
+        return out["r"]
+
+    def ask_ai(self, prompt, system=None, temperature=None):
         """Blocking one-shot question to the configured AI (Ollama / OpenAI / Anthropic)."""
-        cfg = self.bot.cfg
-        system = f"You are {self.bot_name}, a tiny robot. Answer in 1-2 short sentences."
-        if cfg.get("provider", "ollama") == "ollama":
-            body = {"model": cfg.get("ollama_model"), "stream": False,
-                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
-            req = urllib.request.Request(cfg["ollama_url"].rstrip("/") + "/api/chat", json.dumps(body).encode(),
-                                         {"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.loads(r.read())["message"]["content"].strip()
-        raise RuntimeError("ask_ai currently supports Ollama only")
+        system = system or f"You are {self.bot_name}, a tiny robot. Answer in 1-2 short sentences."
+        return self.bot.ai_text([{"role": "system", "content": system}, {"role": "user", "content": prompt}], temperature)
 
 
 class SkillManager(QObject):
@@ -134,15 +152,17 @@ class SkillManager(QObject):
                 continue
             try:
                 m = sk.pattern.search(text)
+                if m and sk.wanted and not sk.wanted(text, m, SkillContext(self, sk)):
+                    m = None
             except Exception:
                 m = None
             if m:
                 out.append((sk, m))
         return out
 
-    def try_handle(self, text, voice=False):
+    def try_handle(self, text, voice=False, first=False):
         """True if some skill pattern matched; the answer (or None) arrives later via `reply`."""
-        cands = self.candidates(text)
+        cands = [c for c in self.candidates(text) if c[0].first or not first]
         if not cands:
             return False
 

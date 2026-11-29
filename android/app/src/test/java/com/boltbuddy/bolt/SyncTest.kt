@@ -20,6 +20,8 @@ class SyncTest {
         val (out, show) = SyncCore.merge(a, SyncCore.parse(c.getJSONObject("b")), now, c.getBoolean("win"))
         assertEquals(SyncCore.parse(c.getJSONObject("out")), out)
         assertEquals(c.getJSONArray("show").map { it as String }, show.map { it.t }.sorted())
+        val p = Pet.State().apply { take(out.pet) }
+        assertEquals(c.getJSONArray("status").map { it as Int }, listOf(p.level, p.xp, p.need(), p.coins))
     }
 
     @Test fun notesChangesLikeThePc() = each { c, a ->

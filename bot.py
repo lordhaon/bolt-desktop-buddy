@@ -55,6 +55,8 @@ import botlink
 from delivery import SEND_TO, DeliveryMixin
 from sharing import SharingMixin
 from asking import AskingMixin
+from pet_game import PetMixin, draw_hat
+from steps import StepMixin
 import animals as animallib
 import scout as scoutlib
 import robots as robotlib
@@ -241,7 +243,7 @@ def stream_chat(cfg, messages, on_token):
             else:
                 merged.append(dict(m))
         msgs = merged
-        body = {"model": cfg["anthropic_model"], "max_tokens": 1024,
+        body = {"model": cfg["anthropic_model"], "max_tokens": cfg.get("_max_tokens", 1024),
                 "system": system, "messages": msgs, "stream": True}
         if temp is not None:
             body["temperature"] = min(temp, 1.0)
@@ -1109,7 +1111,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1208,6 +1210,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
         self.mail.failed.connect(lambda msg: self.say(msg, 7))
         self.connections_win = None
         self.apply_connections()
+        self._stream_chat = stream_chat
         self.skill_mgr = SkillManager(self, save_config)
         self.skill_mgr.reply.connect(self.on_skill_reply)
         self.skills_win = None
@@ -1246,6 +1249,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
         self.link = botlink.BotLink(self.cfg, save_config, read_secret, set_secret)
         self.init_delivery(self.link, draw_robot, full_look, PAD_BOT)
         self.init_sharing(self.link, REMINDERS_PATH.with_name(SYNC_NAME), full_look)
+        self.init_pet()
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
         self.bridge.send_files.connect(self.on_explorer_files)
         QTimer.singleShot(2000, self.apply_explorer_menu)
@@ -2232,6 +2236,9 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
         if "mouth" not in pose:
             pose["mouth"] = talking and (self.t // 4) % 2 == 0
         draw_robot(p, s, pose, self.look)
+        hat = self.pet_hat()
+        if hat:
+            draw_hat(p, s, pose, self.look.get("animal", "robot"), hat)
         if st == "popcorn":
             draw_bucket(p, s, 2, is_pet(self.look))
         if st == "trick":
@@ -2315,6 +2322,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
                 (t0, x0), (t1, x1) = self.drag_trail[0], self.drag_trail[-1]
                 if t1 > t0:
                     vx = max(-25.0, min(25.0, (x1 - x0) / (t1 - t0) * 0.033))
+            self.earn_xp("play")
             self.start_fall(vx)
         elif self.state == "crash":
             self.say(random.choice(POKE), 4)
@@ -2327,6 +2335,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
             self.alert_ticks = 0
             self.set_state("idle", 60)
         else:
+            self.earn_xp("click")
             self.toggle_chat()
 
     def contextMenuEvent(self, e):
@@ -2354,6 +2363,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
         tm.addAction("Zap the mouse pointer", lambda: self.start_scare("laser"))
         tm.addAction("Jump scare", lambda: self.start_scare("jump"))
         tm.addAction("Faint", lambda: self.start_scare("faint"))
+        self.build_pet_menu(m.addMenu("Level, coins and hats"))
         m.addAction("Set reminder…", self.reminder_dialog)
         m.addAction("List reminders", self.list_reminders)
         m.addSeparator()
@@ -2602,6 +2612,10 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
             self.chat.add("You", ("🎙️ " if voice else "") + text, "#6ec6ff")
         if text.startswith("/"):
             return self.command(text)
+        if not (skip_ha or skip_skills):
+            self.earn_xp("chat")
+        if not (skip_ha or skip_skills) and self.skill_mgr.try_handle(text, voice, first=True):
+            return                                         # your own routines and shortcuts come before anything else
         m = SEND_TO.match(text.strip())
         if m:
             return self.send_by_name(m.group(1))
@@ -3049,7 +3063,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
         if not self.task_active and self.state in ("idle", "walk", "sit"):
             self.set_state("alert")
             self.alert_ticks = 20
-        self.say(reply, max(5, min(15, len(reply) / 14)))
+        self.say(reply, max(5, min(30, len(reply) / 14)))
 
     def open_skills(self):
         if self.skills_win and self.skills_win.isVisible():
@@ -3284,6 +3298,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, TrickMixin, ScareMixin, QWid
         self.land_softly(landed)          # rocket boots back down to the taskbar
 
     def on_reminder_done(self):
+        self.earn_xp("reminder")
         self.leave_perch(random.choice(["Nice work!", "Checked off! Proud of you.", "Another one bites the dust.",
                                         "Mission accomplished!"]))
 

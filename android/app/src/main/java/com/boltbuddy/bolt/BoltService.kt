@@ -688,6 +688,8 @@ class BoltService : Service() {
     }
 
     // ------------------------------------------------------------ the pet game
+    fun petChanged() { stage?.invalidate(); botView?.invalidate() }
+
     fun levelUp(level: Int) {
         if (!visible()) return
         spawn("sparks", 14); spawn("heart", 4)

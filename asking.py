@@ -15,7 +15,7 @@ import time
 import filefind
 from paths import APP_DIR, DATA_DIR
 
-SAFE_SKILLS = ["calculator", "clock", "fun", "lists", "system", "timer", "weather"]    # the rest act on the PC itself
+SAFE_SKILLS = ["calculator", "clock", "fun", "lists", "routines", "system", "timer", "weather"]    # the rest act on the PC itself
 TOKEN_SECS = 600
 LOG_KEEP = 200
 
@@ -70,7 +70,7 @@ class AskingMixin:
             if sk.key not in allowed:        # don't let a looser skill answer instead ("lock my pc" isn't asking how it's doing)
                 return {"handled": True, "say": f"My {sk.name} skill is off for phones. You can turn it on at the PC: right-click me, Skills."}
             try:
-                r = sk.module.run(text, m, SkillContext(self.skill_mgr, sk))
+                r = sk.module.run(text, m, SkillContext(self.skill_mgr, sk, phone=True))
             except Exception as e:
                 print("skill for phone failed:", sk.key, e)
                 r = f"My {sk.name} skill hiccuped."

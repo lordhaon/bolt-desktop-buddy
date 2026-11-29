@@ -154,6 +154,8 @@ class TrickMixin:
             return self.say(f"I don't know that one yet. I can do: {', '.join(TRICK_NAMES)}.", 6)
         if self.trick_busy():
             return self.say("Can't do tricks right now, I'm busy!", 3)
+        if not quiet:
+            self.earn_xp("trick")
         area = self.area()
         ground = self.ground_y(area)
         s = self.scale
