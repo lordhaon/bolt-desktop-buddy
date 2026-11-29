@@ -14,6 +14,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -28,7 +29,7 @@ import org.json.JSONObject
 import java.util.Locale
 
 /** The chat box: type or tap the mic. Used on the home screen and in the chat pop-up (from the notification or a roaming buddy). */
-class ChatPanel(private val act: Activity, private val home: Boolean) {
+class ChatPanel(private val act: Activity, private val home: Boolean, private val voice: Boolean = false) {
     companion object {
         val log = SpannableStringBuilder()
         private const val REQ_SPEECH = 7
@@ -44,7 +45,12 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
     private val input: EditText
     val view: LinearLayout
     private var streamStart = -1
-    private var busy = false
+    /** Working on an answer. */
+    var busy = false
+        private set
+    /** Voice chat: what his mic button does, and you started typing. */
+    var onMic: (() -> Unit)? = null
+    var onTyping: (() -> Unit)? = null
 
     private fun dp(v: Int) = (v * act.resources.displayMetrics.density).toInt()
 
@@ -53,7 +59,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
         logView = TextView(act).apply { setTextColor(Theme.col("#e6e6e6")); textSize = 15f; setTextIsSelectable(true); setPadding(dp(4), dp(2), dp(4), dp(2)) }
         scroll = ScrollView(act).apply { addView(logView) }
         view.addView(scroll, if (home) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(300)).apply { topMargin = dp(6) })
+            else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (voice) 200 else 300)).apply { topMargin = dp(6) })
         val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         input = EditText(act).apply {
             hint = if (home) "Talk to ${Prefs.name}…" else "Say something…"
@@ -64,8 +70,10 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
             }
         }
         row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Button(act).apply { text = "🎙"; setOnClickListener { listen() } })
+        row.addView(Button(act).apply { text = "🎙"; setOnClickListener { onMic?.invoke() ?: listen() } })
         row.addView(Button(act).apply { text = "Send"; isAllCaps = false; tag = "go"; setOnClickListener { send() } })
+        @Suppress("ClickableViewAccessibility")
+        input.setOnTouchListener { _, ev -> if (ev.action == MotionEvent.ACTION_DOWN) onTyping?.invoke(); false }
         view.addView(row)
         FriendsActivity.ensureServiceAsync(act) {}       // warm up bot friends so "tell Sam …" knows who Sam is
         if (log.isEmpty()) note("Hi! Ask me anything, say \"remind me in 10 minutes to stretch\", or \"do a backflip\".")
@@ -117,6 +125,17 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
             locked = null
             if (res == Activity.RESULT_OK && System.currentTimeMillis() - at < 300_000) fetch(fid, f) else note("Okay, I left it on the PC.")
         }
+    }
+
+    /** Voice chat: something you said. */
+    fun hear(text: String) = handle(text, voice = true)
+
+    /** He asked you "when?" and is waiting for the time. */
+    fun awaiting() = pending?.let { System.currentTimeMillis() - it.second < 180_000 } == true
+
+    fun bye(text: String) {
+        add("You", "🎙 $text", "#6ec6ff")
+        boltSays("Bye for now!")
     }
 
     private fun send() {
@@ -268,6 +287,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
         }, onError = { err ->
             busy = false
             log.replace(streamStart, log.length, "(no answer)\n"); note(err)
+            if (voice) Voice.say("I can't reach my brain right now.")
         })
     }
 
@@ -282,9 +302,11 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
     private fun sendDm(fid: String, msg: String) {
         val who = BotLink.display(fid)
         add(Prefs.name, "💬 Sent to $who: $msg", "#7dffb0")
+        if (voice) busy = true                           // he says how it went before listening again
         FriendsActivity.ensureServiceAsync(act) {
             DMs.send(fid, msg) { ok, err ->
                 act.runOnUiThread {
+                    if (voice) { busy = false; Voice.say(if (ok) "Sent to $who!" else "I couldn't get that to $who.") }
                     if (ok) BoltService.instance?.say("💬 Sent to $who!", 2, speak = false)
                     else note("Not delivered to $who: $err")
                 }
@@ -310,6 +332,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean) {
             "${i + 1}. " + (if (r.repeat != null) "${Prefs.describeRepeat(r.repeat)} " else "") + fmt.format(Date(r.due)) + " – " + r.text
         }
         add(Prefs.name, "Reminders:\n" + lines.joinToString("\n") + "\n(say \"forget 2\" to delete one)", "#7dffb0")
-        BoltService.instance?.say("You have ${list.size} reminder${if (list.size == 1) "" else "s"}.", 4)
+        if (voice) Voice.say(lines.joinToString(". "))
+        else BoltService.instance?.say("You have ${list.size} reminder${if (list.size == 1) "" else "s"}.", 4)
     }
 }

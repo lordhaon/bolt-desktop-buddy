@@ -360,6 +360,9 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
 - **Updates:** about once a day the app asks GitHub if there's a newer release and tells you (turn it off under **7. Updates**, or tap **Check for updates** there any time).
   **Update** downloads `Bolt.apk`, checks it against GitHub's size and SHA-256, and hands it to Android's installer, which asks first and refuses anything not signed like your copy.
   The first time, Android asks you to allow Bolt to install apps. The phone's version number comes from `version.py`, the same as the PC's, so rebuild the APK for every release.
+- **Make him the phone's assistant:** app **Settings** → *Hold the side button to talk* → **Make Bolt my phone's assistant**, and pick Bolt (Samsung: *Digital assistant app → Other apps → Bolt*, then *Advanced features → Side button → Long press → Digital assistant*).
+  - Holding the button opens a voice chat (`AssistActivity.kt`): he listens, answers out loud and listens again. He stops when you go quiet, or say "that's all" or "bye". Tap the mic to cut in. You can also type.
+  - Everything the chat box does works: questions, reminders, messages to bot friends, your PC's skills. It doesn't read your screen, the microphone is only on while the voice chat is open, and a locked phone asks you to unlock first.
 - **Chat needs your Ollama server**, so the phone has to be on the same Wi-Fi (`ollama_url`, e.g. `http://192.168.2.5:11434`).
 - **Bot friends (files to and from the phone):** tap **👥 Friends** in the app.
   - **Pair:** your PC's Bolt shows up under *Bots nearby*. Tap **Be friends**, then accept on the PC. Both screens show the same 6-digit code; only accept if they match.

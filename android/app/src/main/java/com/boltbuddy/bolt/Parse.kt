@@ -13,6 +13,14 @@ object Parse {
     /** Might this be about a file on the PC? Only a first guess: the PC decides (filefind.py). */
     fun fileAsk(text: String) = ASK_FRONT.containsMatchIn(text.trim()) && ASK_FILE.containsMatchIn(text)
 
+    /** "That's all, thanks": the end of a voice chat. */
+    fun goodbye(text: String, name: String = "Bolt"): Boolean {
+        val t = text.lowercase().replace('’', '\'').replace(Regex("[,.!]"), " ").replace(Regex("\\s+"), " ").trim()
+            .removeSuffix(" " + name.lowercase())
+        return Regex("(?:(?:ok|okay|alright|all right|no|thanks|thank you) )*(?:that's (?:all|it)(?: for now)?|(?:good ?)?bye(?: bye)?|good ?night|" +
+            "see you(?: later)?|never ?mind|stop(?: listening)?|cancel|we're done)(?: (?:thanks|thank you|for now))?").matches(t)
+    }
+
     sealed class Rem {
         data class Ok(val due: Long, val what: String, val repeat: String?) : Rem()
         object NoTime : Rem()

@@ -29,6 +29,7 @@ import com.google.zxing.integration.android.IntentIntegrator
 /** Settings (the gear): scan the PC's QR code, customize, AI server, voice, updates. He's on a little stage on top so you see changes. */
 class SettingsActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var assist: TextView
     private lateinit var stage: StageView
     private lateinit var floatBox: CheckBox
     private lateinit var nameEdit: EditText
@@ -169,12 +170,20 @@ class SettingsActivity : Activity() {
             Voice.applySettings(); Voice.say(if (Robot.isPet(Prefs.look)) "Hiya! I'm ${Prefs.name}, and this is my voice." else "Beep boop! I'm ${Prefs.name}, and this is my voice.")
         })
 
-        header("6. Extras")
+        header("6. Hold the side button to talk")
+        assist = label("")
+        col.addView(assist)
+        col.addView(button("🎙  Make ${Prefs.name} my phone's assistant") {
+            if (!AssistActivity.openChooser(this)) Toast.makeText(this, "Open the phone's Settings and search for \"digital assistant\".", Toast.LENGTH_LONG).show()
+        })
+        col.addView(button("Try the voice chat") { startActivity(Intent(this, AssistActivity::class.java)) })
+
+        header("7. Extras")
         val tricks = CheckBox(this).apply { text = "Do a random trick every ~15 minutes"; setTextColor(Color.WHITE); isChecked = Prefs.trickMinutes > 0 }
         tricks.setOnCheckedChangeListener { _, c -> Prefs.trickMinutes = if (c) 15 else 0 }
         col.addView(tricks)
 
-        header("7. Updates")
+        header("8. Updates")
         col.addView(label("${Prefs.name} ${Updater.installed(this)}. Updates come from GitHub, and Android always asks before installing one."))
         val upd = CheckBox(this).apply { text = "Check for updates once a day"; setTextColor(Color.WHITE); isChecked = Prefs.updateCheck }
         upd.setOnCheckedChangeListener { _, c -> Prefs.updateCheck = c }
@@ -247,6 +256,9 @@ class SettingsActivity : Activity() {
     }
 
     private fun refresh() {
+        assist.text = if (AssistActivity.isDefault(this) == true) "✅ ${Prefs.name} is your phone's assistant. On a Samsung, set Side button → Long press to Digital assistant, then hold it to talk."
+            else "Pick Bolt as the phone's digital assistant, and holding the side button opens a voice chat. " +
+                "Samsung: tap Digital assistant app → Other apps → Bolt. Then Settings → Advanced features → Side button → Long press → Digital assistant."
         val up = Updater.found?.takeIf { it.version != Prefs.updateSkip }
         updateBtn.visibility = if (up != null) View.VISIBLE else View.GONE
         if (up != null) updateBtn.text = "⬆  Update to ${up.version}"

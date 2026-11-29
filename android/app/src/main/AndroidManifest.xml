@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- the voice chat: only used while it's on screen -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- updates from GitHub: Android still asks before installing one -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- bot friends: find bots on the Wi-Fi (UDP broadcast) and talk to them -->
@@ -18,6 +20,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
         <intent>
@@ -62,6 +65,23 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
+
+        <!-- the phone's digital assistant: hold the side button for a voice chat -->
+        <activity
+            android:name=".AssistActivity"
+            android:exported="true"
+            android:label="Bolt"
+            android:excludeFromRecents="true"
+            android:taskAffinity=".assist"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".MenuActivity"

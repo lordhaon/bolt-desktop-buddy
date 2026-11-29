@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -33,6 +34,10 @@ object Voice {
     @Volatile private var track: AudioTrack? = null
     @Volatile var speaking = false
         private set
+    private val queued = AtomicInteger()
+    private var failed = false
+    /** Talking, or about to. */
+    val busy get() = speaking || queued.get() > 0 || (!failed && pending.isNotEmpty())
 
     // Google voice codes (they don't say "male"/"female" in their names).
     private val MALE = listOf("iom", "iol", "tpd")
@@ -43,12 +48,14 @@ object Voice {
         cacheDir = ctx.applicationContext.cacheDir
         tts = TextToSpeech(ctx.applicationContext) { status ->
             ready = status == TextToSpeech.SUCCESS
+            failed = !ready
             if (ready) {
                 tts?.language = Locale.getDefault()
                 applySettings()
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) { if (id?.startsWith("live") == true) speaking = true }
                     override fun onDone(id: String?) { id?.let { done.remove(it)?.countDown() }; if (id?.startsWith("live") == true) speaking = false }
+                    override fun onStop(id: String?, interrupted: Boolean) { id?.let { done.remove(it)?.countDown() }; if (id?.startsWith("live") == true) speaking = false }
                     @Deprecated("old API") override fun onError(id: String?) { id?.let { done.remove(it)?.countDown() }; speaking = false }
                 })
                 pending.forEach { say(it) }
@@ -80,12 +87,15 @@ object Voice {
         if (clean.isEmpty()) return
         if (!ready) { pending.add(clean); return }
         val g = gen
-        worker.execute { if (g == gen) speakRobot(clean, g) }
+        queued.incrementAndGet()
+        worker.execute { try { if (g == gen) speakRobot(clean, g) } finally { queued.decrementAndGet() } }
     }
 
     fun stop() {
         gen++
+        pending.clear()
         tts?.stop()
+        done.keys.toList().forEach { done.remove(it)?.countDown() }      // don't keep the next thing waiting on this one
         try { track?.pause(); track?.flush() } catch (_: Exception) {}
         speaking = false
     }
@@ -94,21 +104,27 @@ object Voice {
     private fun speakRobot(text: String, g: Int) {
         val t = tts ?: return
         val amount = if (Robot.isPet(Prefs.look)) 0f else Prefs.robot     // animals always use a plain voice, like the PC
-        if (amount <= 0f) { t.speak(text, TextToSpeech.QUEUE_ADD, null, "live${System.nanoTime()}"); return }
+        if (amount <= 0f) return live(t, text)
         val id = "file${System.nanoTime()}"
         val f = File(cacheDir, "say.wav")
         val latch = CountDownLatch(1)
         done[id] = latch
         if (t.synthesizeToFile(text, null, f, id) != TextToSpeech.SUCCESS) {
-            done.remove(id); t.speak(text, TextToSpeech.QUEUE_ADD, null, "live$id"); return
+            done.remove(id)
+            return live(t, text)
         }
         latch.await(20, TimeUnit.SECONDS)
         if (g != gen) return
         val wav = try { readWav(f) } catch (_: Exception) { null }
-        if (wav == null) { t.speak(text, TextToSpeech.QUEUE_ADD, null, "live$id"); return }
+        if (wav == null) return live(t, text)
         val (rate, pcm) = wav
         robotize(pcm, rate, amount)
         play(pcm, rate, g)
+    }
+
+    private fun live(t: TextToSpeech, text: String) {
+        speaking = true
+        if (t.speak(text, TextToSpeech.QUEUE_ADD, null, "live${System.nanoTime()}") != TextToSpeech.SUCCESS) speaking = false
     }
 
     /** Returns (sample rate, 16-bit mono samples). */

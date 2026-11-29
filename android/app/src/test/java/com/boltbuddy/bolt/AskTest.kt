@@ -42,6 +42,13 @@ class AskTest {
         assertEquals(0, read(frames(listOf(ByteArray(0))), 0).size)                             // an empty file
     }
 
+    @Test fun endsAVoiceChat() {
+        for (t in listOf("Bye", "Goodbye Bolt!", "that's all", "Okay, that’s it, thanks.", "Never mind", "stop listening", "thank you, bye bye", "good night Bolt", "no that's all for now"))
+            assertTrue(t, Parse.goodbye(t))
+        for (t in listOf("thanks", "what does bye mean", "remind me to stop at the store", "say goodbye to Sam", "stop the timer", "cancel reminder 2", "Bolt", "never mind that, what's the weather"))
+            assertFalse(t, Parse.goodbye(t))
+    }
+
     @Test fun soundsLikeAFile() {
         for (t in listOf("find the insurance PDF and send it to me", "Hey Bolt, can you please get my latest screenshot", "send me the last thing I downloaded",
             "send me roof quote.docx", "find roof quote and send it to me", "grab the budget from my pc")) assertTrue(t, Parse.fileAsk(t))
