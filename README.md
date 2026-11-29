@@ -246,6 +246,9 @@ Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-clic
 | Focus timer | "focus for 25 minutes", "focus for 50 minutes on taxes with a 10 minute break", "start a pomodoro", "pause focus", "how much did I focus this week" |
 | Habits | "I drank water", "I worked out", "track reading every day", "track workouts 3 times a week", "how are my habits", "what's my water streak" |
 | Clipboard helper | "summarize what I copied", "fix the spelling of what I copied", "translate what I copied to Spanish", "read my clipboard", "undo the clipboard" |
+| Close apps | "close Chrome", "force close Excel", "what apps are open", "close the top one" (after "what's using my CPU") |
+| Scripts | "run backup", "what scripts do you have" |
+| Calendar | "what's next today", "when's my next meeting", "what's on my calendar tomorrow", "what meetings do I have today" |
 | PC actions | "lock my pc", "take a screenshot", "open task manager", "open my downloads" |
 
 Timers pop up like reminders (Bolt flies to the card) and survive restarts. Lists and notes are saved in `skills/data/lists.json`.
@@ -257,8 +260,14 @@ Anything no skill handles goes to the chat AI as usual.
 - **Focus timer:** he sits still and holds back chatter, tricks, dancing, app notifications and email until you're done, then tells you what came in and calls a break (5 minutes, or 10 for a session of 45 or more).
   Reminders, alerts and messages from friends still come through. A finished session of 5 minutes or more earns XP (25 minutes is 10, up to 24). It's also in **Menu…** → **Focus timer**, and a running session survives a restart.
 - **Habits:** water, workouts, walks, reading, meditation, vitamins, stretching and journaling work right away; add your own with "track …". Goals are per day or per week, with streaks. Each one earns 2 XP (up to 8 a day per habit) and reaching the goal 5 more. **Menu…** → **Habits** shows them, with a button to log each. They're in `skills/data/habits.json`. Put "my habits" in a routine to hear them.
+- **Are you sure?** Closing an app, running a script, clearing a list or your notes, and deleting a routine, shortcut or habit ask first. Say **yes** within a minute; saying anything else leaves it alone. In a routine they just happen, since you put them there.
+- **Close apps:** like pressing the X, so an app can still offer to save. "Force close" ends one that's stuck. It only closes apps with a window open, never Windows itself.
+- **Scripts:** pick your own `.bat`, `.cmd` or `.ps1` files in **Menu…** → **Scripts** and give each a name. Only those can run; nothing said in chat can add one. He tells you when one finishes, or if it failed.
+  If a script's file changes after you added it, he asks again, and routines leave it alone until you've said it's okay. Their names are in `skills/data/scripts.json`.
+- **Calendar:** paste your calendar's private link (Google's *Secret address in iCal format* or Outlook's published *ICS* link) in **Menu…** → **Calendar**. He reads it every 10 minutes and flies up 5 minutes before a meeting (change the minutes there).
+  He can't change your calendar. The link is kept in Windows Credential Manager, and what's on your calendar is only kept in memory. Google can take a while (sometimes hours) to show a change in that link.
 - **Clipboard helper:** rewritten text goes back on the clipboard, ready to paste. It only looks when you ask, saves nothing, and leaves alone what a password manager marked private. The text goes to your chat AI (so it leaves the PC only if you use a cloud one).
-- **From the phone**, routines run the steps that are allowed there, and nothing can be added or changed. Open my stuff is off for phones until you turn it on, and the clipboard stays on the PC.
+- **From the phone**, routines run the steps that are allowed there, and nothing can be added or changed. Open my stuff is off for phones until you turn it on, and so are closing apps and scripts. The clipboard stays on the PC.
 
 **Make your own:** each skill is one small Python file in the `skills` folder. Copy `skills/_example_skill.py`
 to a new name (no leading `_`), set `NAME`, `EXAMPLES`, a `PATTERN` regex for when it should run, and a
@@ -336,7 +345,7 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
     Food, energy and mood, the mini-games and putting out decorations stay on the phone.
   - The code: `sync_core.py` (the rules, no Windows or Qt in it), `sharing.py`, `pet_core.py` and `pet_game.py`, and `Sync.kt` and `Pet.kt` on the phone.
 - **Ask your PC from the phone:** for a phone you share the bot with, tick either of these in **Bot friends…** on the PC (both start off):
-  - **Let it use my skills:** lists, weather, timers, PC status, calculator and so on, from the phone's chat box. Skills that act on the PC (lock, volume, opening things) are off for phones until you turn them on in **Skills…**.
+  - **Let it use my skills:** lists, weather, timers, your calendar, PC status, calculator and so on, from the phone's chat box. Skills that act on the PC (lock, volume, opening things) are off for phones until you turn them on in **Skills…**.
   - **Allow file requests:** "find the insurance PDF and send it to me", "send me the last thing I downloaded", "get my latest screenshot". You get up to five matches to pick from, and the one you tap lands in `Downloads/Bolt Inbox`.
     It looks at names, types and dates (not inside files) in Desktop, Documents, Downloads, Pictures and Videos, or in the folders you list as `file_request_folders` in `config.json`.
     It can only find and send. Hidden and system files, links out of those folders, password files, keys and Bolt's own data are never offered, and the limit is 4 GB.

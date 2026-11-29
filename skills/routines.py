@@ -122,11 +122,14 @@ def _edit(t, ctx, data):
             return f"{m.group(1)} isn't in your {k} routine. It has: {_steps(data[k])}."
         data[k] = [s for s in data[k] if s != hit[0]]
     else:
-        data.pop(k)
-        if k in READY_MADE:
-            data[k] = list(READY_MADE[k])
-        _save(ctx, data)
-        return f"📋 {k.capitalize()} is back to how it started." if k in READY_MADE else f"🗑️ Deleted the {k} routine."
+        def drop():
+            d = load(ctx)
+            d.pop(k, None)
+            if k in READY_MADE:
+                d[k] = list(READY_MADE[k])
+            _save(ctx, d)
+            return f"📋 {k.capitalize()} is back to how it started." if k in READY_MADE else f"🗑️ Deleted the {k} routine."
+        return ctx.confirm(f"Put {k} back to how it started?" if k in READY_MADE else f"Delete the {k} routine?", drop)
     _save(ctx, data)
     return f"📋 {k.capitalize()} is now: {_steps(data[k])}." if data[k] else f"📋 {k.capitalize()} is empty now."
 

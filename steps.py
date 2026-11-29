@@ -59,7 +59,7 @@ class StepMixin:
             if r:
                 return "🏠 " + r
         for sk, m in found:
-            r = sk.module.run(t, m, SkillContext(self.skill_mgr, sk, phone=phone))
+            r = sk.module.run(t, m, SkillContext(self.skill_mgr, sk, phone=phone, auto=True))
             if r:
                 return str(r)
         if phone:                # the rest acts on the PC itself

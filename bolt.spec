@@ -10,6 +10,7 @@ hidden = [
     "psutil", "webbrowser", "difflib", "apps", "habits_core", "focus_mode", "bolt_menu", "ast", "operator", "string", "urllib.parse", "ctypes.wintypes",
     "reminders", "skills", "win32com.client", "win32cred", "win32timezone", "win32gui", "win32con", "pythoncom",
     "truststore", "qrcode", "setup_wizard", "modeldl", "send_with_bolt", "updater", "version",
+    "calfeed", "hashlib", "subprocess", "win32api", "win32process",
 ]
 for pkg in ("vosk", "faster_whisper", "ctranslate2", "onnxruntime", "av", "tokenizers"):
     d, b, h = collect_all(pkg)

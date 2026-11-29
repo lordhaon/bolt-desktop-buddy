@@ -54,9 +54,13 @@ def run(text, match, ctx):
     t = text.lower()
     if re.search(r"using|eating|hogging|top", t):
         if re.search(r"ram|memory", t):
-            return "🧠 Biggest memory users: " + top_procs("mem")
+            top = top_procs("mem")
+            ctx.bot.top_procs = (top.split(",")[0].rsplit(" ", 2)[0], time.time())
+            return "🧠 Biggest memory users: " + top
         psutil.cpu_percent(None)
-        return "🔥 Busiest right now: " + top_procs("cpu")
+        top = top_procs("cpu")
+        ctx.bot.top_procs = (top.split(",")[0].rsplit(" ", 1)[0], time.time())     # for "close the top one" (close_app.py)
+        return "🔥 Busiest right now: " + top
     if "ip" in t.split() or "ip address" in t:
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

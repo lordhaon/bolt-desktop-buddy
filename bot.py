@@ -54,6 +54,7 @@ import botlink
 from delivery import SEND_TO, DeliveryMixin
 from sharing import SharingMixin
 from asking import AskingMixin
+from calendar_watch import CalendarMixin
 from pet_game import PetMixin, draw_hat
 from steps import StepMixin
 from focus_mode import FocusMixin
@@ -100,6 +101,8 @@ DEFAULT_CONFIG = {
     "catch_chance": 0.5,       # chance his rocket boots catch him when dropped (0 = never, 1 = always)
     "trick_minutes": 15,       # show off a random trick every ~N minutes (0 = off)
     "screen_hop_minutes": 12,  # with 2+ monitors, hop to another screen every ~N minutes (0 = off)
+    "calendars": [],           # your calendars' names (Menu → Calendar); their links are in Windows Credential Manager
+    "calendar_minutes": 5,     # tell you this long before a meeting (0 = don't)
     "snooze_minutes": 10,      # the Snooze button on the reminder pop-up
     "reminder_idle_dismiss_minutes": 30,   # put the pop-up away if you're away from the PC this long (0 = never)
     "wave_radius": 140,        # wave when the mouse comes this close (pixels), 0 = off
@@ -1109,7 +1112,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, FocusMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1250,6 +1253,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, PetMixin, StepMixin, FocusMi
         self.init_pet()
         self.init_focus(REMINDERS_PATH.with_name("focus.json"))
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
+        self.init_calendar(get_secret, set_secret, save_config)
         self.bridge.send_files.connect(self.on_explorer_files)
         QTimer.singleShot(2000, self.apply_explorer_menu)
         if self.cfg.get("link_enabled", True):

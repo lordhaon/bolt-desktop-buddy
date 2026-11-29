@@ -153,9 +153,13 @@ def run(text, match, ctx):
             hs.save()
             return f"{core.emoji(k)} Your {k} goal is {hs.h[k]['goal']} a {hs.h[k]['per']} now."
         if what == "drop":
-            hs.h.pop(k)
-            hs.save()
-            return f"🗑️ Okay, I'm not tracking {k} any more."
+            def drop():
+                with core._lock:
+                    h = _load(ctx)
+                    h.h.pop(k, None)
+                    h.save()
+                return f"🗑️ Okay, I'm not tracking {k} any more."
+            return ctx.confirm(f"🗑️ Stop tracking {k}? Its history goes too.", drop)
         if what == "streak":
             s, b, unit = hs.streak(k), hs.best(k), hs.h[k]["per"]
             return f"{core.emoji(k)} {k.capitalize()}: {s} {unit}{'s' * (s != 1)} in a row. Best: {b}."

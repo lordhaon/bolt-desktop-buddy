@@ -215,9 +215,13 @@ def run(text, match, ctx):
         k = find(forget.group(1), data)
         if not k:
             return f"I don't have a shortcut called {norm(forget.group(1))}."
-        data.pop(k)
-        _save(ctx, data)
-        return f"🗑️ Forgot {k}."
+
+        def drop():
+            d = load(ctx)
+            d.pop(k, None)
+            _save(ctx, d)
+            return f"🗑️ Forgot {k}."
+        return ctx.confirm(f"🗑️ Forget the shortcut {k}?", drop)
     k = _called(t, ctx, data)
     if not k:
         return None

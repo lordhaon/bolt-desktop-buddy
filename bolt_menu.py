@@ -128,7 +128,7 @@ class Page(QWidget):
         """(module, ctx) of this page's skill."""
         from skills import SkillContext
         sk = next((s for s in self.bot.skill_mgr.skills if s.key == self.SKILL), None)
-        return (sk.module, SkillContext(self.bot.skill_mgr, sk)) if sk else (None, None)
+        return (sk.module, SkillContext(self.bot.skill_mgr, sk, auto=True)) if sk else (None, None)
 
 
 def yes(parent, text):
@@ -404,7 +404,7 @@ class RoutinesPage(Page):
     TITLE, ICON, SKILL = "Routines", "📋", "routines"
     HELP = "Several things in one go. Say the routine's name to run it. A step is anything you'd ask him to do."
     QUICK = ["what's the date", "what's the weather", "will it rain tomorrow", "today's reminders", "tomorrow's reminders", "to-do list",
-             "shopping list", "my habits", "check my clipboard", "lock my pc", "turn off the lights", "set the volume to 30", "pause the music", "dance", "wait 5 seconds",
+             "shopping list", "my habits", "what's on my calendar today", "check my clipboard", "lock my pc", "turn off the lights", "set the volume to 30", "pause the music", "dance", "wait 5 seconds",
              "focus for 25 minutes"]
 
     def build(self):
@@ -659,6 +659,167 @@ class ShortcutsPage(Page):
         k = self.current()
         if k:
             self.win.ask(self.SKILL, f"open {k}", self.note.setText)
+
+
+# ------------------------------------------------------------ scripts
+class ScriptsPage(Page):
+    TITLE, ICON, SKILL = "Scripts", "📜", "scripts"
+    HELP = ("Your own scripts (.bat, .cmd or .ps1), run by name: \"run backup\". Only ones you add here can run. "
+            "Add ones you trust: a script can do anything you can do on this PC.")
+
+    def build(self):
+        self.names = QListWidget()
+        self.names.currentTextChanged.connect(lambda _: self.fill())
+        self.lay.addWidget(self.names, 1)
+        self.about = label()
+        self.lay.addWidget(self.about)
+        self.ask_first = QCheckBox("Ask me before running it")
+        self.ask_first.clicked.connect(self.set_ask)
+        self.lay.addWidget(self.ask_first)
+        self.lay.addLayout(row(button("Add a script…", self.new, True), button("▶ Run", self.run), button("Open its folder", self.folder), None, button("Remove", self.drop)))
+        self.note = label()
+        self.lay.addWidget(self.note)
+
+    def data(self):
+        mod, ctx = self.skill()
+        return mod.load(ctx)
+
+    def current(self):
+        it = self.names.currentItem()
+        return it.text() if it else None
+
+    def refresh(self, pick=None):
+        pick, data = pick or self.current(), self.data()
+        self.names.blockSignals(True)
+        self.names.clear()
+        self.names.addItems(list(data))
+        self.names.setCurrentRow(list(data).index(pick) if pick in data else 0)
+        self.names.blockSignals(False)
+        self.fill()
+
+    def fill(self):
+        mod, _ = self.skill()
+        s = self.data().get(self.current())
+        self.ask_first.setEnabled(bool(s))
+        self.ask_first.setChecked(bool(s and s.get("ask", True)))
+        if not s:
+            return self.about.setText("No scripts yet.")
+        bad = mod.problem(s["path"])
+        self.about.setText(s["path"] + (f"\n⚠ {bad}" if bad else "\n⚠ It has changed since you added it. He'll ask before running it." if mod.changed(s) else ""))
+
+    def new(self):
+        path = QFileDialog.getOpenFileName(self, "Add a script", "", "Scripts (*.bat *.cmd *.ps1)")[0]
+        if not path:
+            return
+        mod, ctx = self.skill()
+        name, ok = QInputDialog.getText(self, "Its name", "What will you call it? (like \"backup\")",
+                                        text=mod.norm(os.path.splitext(os.path.basename(path))[0].replace("_", " ")))
+        if not ok:
+            return
+        bad = mod.add(ctx, name, path)
+        self.refresh(None if bad else re.sub(r"\s+script$", "", mod.norm(name)))
+        self.note.setText(bad or f"Added. Say \"run {self.current()}\".")
+
+    def set_ask(self, on):
+        mod, ctx = self.skill()
+        k, data = self.current(), self.data()
+        if k in data:
+            data[k]["ask"] = bool(on)
+            mod._save(ctx, data)
+
+    def run(self):
+        mod, ctx = self.skill()
+        k = self.current()
+        s = self.data().get(k)
+        if not s:
+            return
+        new = not mod.problem(s["path"]) and mod.changed(s)
+        if not new or yes(self, f"{k} has changed since you last said it was okay. Run it anyway?"):
+            self.note.setText(mod.start(k, ctx, okay=new))
+            self.fill()
+
+    def folder(self):
+        s = self.data().get(self.current())
+        if s and os.path.isdir(os.path.dirname(s["path"])):
+            os.startfile(os.path.dirname(s["path"]))
+
+    def drop(self):
+        mod, ctx = self.skill()
+        k, data = self.current(), self.data()
+        if k in data and yes(self, f"Remove {k} from this list? (The file isn't touched.)"):
+            data.pop(k)
+            mod._save(ctx, data)
+            self.refresh()
+
+
+# ------------------------------------------------------------ calendar
+class CalendarPage(Page):
+    TITLE, ICON, SKILL, TICKS = "Calendar", "📅", "calendar", True
+    HELP = ("Ask \"what's next today?\", and he'll tell you before a meeting. He only reads it. Paste your calendar's private link:\n"
+            "Google: calendar.google.com → Settings → your calendar → Integrate calendar → Secret address in iCal format.\n"
+            "Outlook: Settings → Calendar → Shared calendars → Publish a calendar → the ICS link.\n"
+            "Treat the link like a password. It's kept in Windows Credential Manager and never shown again.")
+
+    def build(self):
+        self.name = QLineEdit(placeholderText="Name, like Work")
+        self.name.setMaximumWidth(160)
+        self.link = QLineEdit(placeholderText="Paste the link here")
+        self.link.setEchoMode(QLineEdit.Password)
+        self.link.returnPressed.connect(self.add)
+        self.lay.addLayout(row(self.name, (self.link, 1), button("Add", self.add, True)))
+        self.list = QListWidget()
+        self.list.setMaximumHeight(110)
+        self.lay.addWidget(self.list)
+        self.before = QSpinBox(minimum=0, maximum=60, suffix=" minutes before (0 = don't)")
+        self.before.setValue(self.bot.calendar_minutes())
+        self.before.valueChanged.connect(self.bot.set_calendar_minutes)
+        self.lay.addLayout(row(label("Tell me about meetings", wrap=False), self.before, None, button("Check now", self.check), button("Remove", self.drop)))
+        self.lay.addWidget(label("Coming up", "h"))
+        self.ahead = QListWidget()
+        self.lay.addWidget(self.ahead, 1)
+        self.note = label()
+        self.lay.addWidget(self.note)
+        self.was = None
+
+    def refresh(self):
+        cals = [(c["id"], c.get("name") or "Calendar", self.bot.cal_status.get(c["id"], "checking…")) for c in self.bot.calendars()]
+        now, ahead = time.time(), []
+        for e in list(self.bot.cal_ahead):
+            if e["end"] > now or e["start"] > now:
+                d = datetime.fromtimestamp(e["start"])
+                at = "all day" if e["all"] else d.strftime("%I:%M %p").lstrip("0")
+                ahead.append(f"{d:%a} {d.day} {d:%b}, {at}:  {e['title']}" + (f"  ({e['where'][:60]})" if e["where"] else ""))
+        if (cals, ahead) == self.was:
+            return
+        self.was, pick = (cals, ahead), self.list.currentRow()
+        self.list.clear()
+        for cid, name, status in cals:
+            it = QListWidgetItem(f"{name}   {status}")
+            it.setData(Qt.UserRole, cid)
+            self.list.addItem(it)
+        self.list.setCurrentRow(min(max(0, pick), self.list.count() - 1))
+        self.ahead.clear()
+        self.ahead.addItems(ahead[:60] or (["Nothing in the next 7 days."] if cals else []))
+
+    def add(self):
+        if not self.link.text().strip():
+            return self.note.setText("Paste the link first.")
+        bad = self.bot.add_calendar(self.name.text(), self.link.text())
+        self.note.setText(bad or "Added. Having a look at it now…")
+        if not bad:
+            self.link.clear()
+            self.name.clear()
+        self.refresh()
+
+    def check(self):
+        self.note.setText("")
+        self.bot.refresh_calendars()
+
+    def drop(self):
+        it = self.list.currentItem()
+        if it and yes(self, "Remove this calendar? Its link is deleted from this PC. (The calendar itself isn't touched.)"):
+            self.bot.remove_calendar(it.data(Qt.UserRole))
+            self.refresh()
 
 
 # ------------------------------------------------------------ clipboard
@@ -917,7 +1078,7 @@ class SettingsPage(Page):
         self.version.setText(f"Version {VERSION}" + (f". Version {u['version']} is waiting: press Check for updates." if u else ""))
 
 
-PAGES = [HomePage, RemindersPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ClipboardPage, SkillsPage, PlayPage, FriendsPage, SettingsPage]
+PAGES = [HomePage, RemindersPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ScriptsPage, CalendarPage, ClipboardPage, SkillsPage, PlayPage, FriendsPage, SettingsPage]
 
 
 class BoltMenu(QDialog):
@@ -1007,7 +1168,7 @@ class BoltMenu(QDialog):
         def work():
             started = time.time()
             try:
-                r = sk.module.run(text, sk.pattern.search(text), SkillContext(self.bot.skill_mgr, sk))
+                r = sk.module.run(text, sk.pattern.search(text), SkillContext(self.bot.skill_mgr, sk, auto=True))
             except Exception as e:
                 print("menu:", text, e)
                 r = f"That didn't work: {e}"

@@ -19,7 +19,7 @@ import apps as applib
 import filefind
 from paths import APP_DIR, DATA_DIR
 
-SAFE_SKILLS = ["calculator", "clock", "focus", "fun", "habits", "lists", "routines", "system", "timer", "weather"]    # the rest act on the PC itself
+SAFE_SKILLS = ["calculator", "calendar", "clock", "focus", "fun", "habits", "lists", "routines", "system", "timer", "weather"]    # the rest act on the PC itself
 TOKEN_SECS = 600
 LOG_KEEP = 200
 MAX_DO = 15
@@ -73,11 +73,18 @@ class AskingMixin:
             return {"handled": False}
         allowed = set(self.phone_skills())
         from skills import SkillContext
+        a = self.skill_mgr.answer(text, fid)
+        if a and a[0].key in allowed:
+            try:
+                return {"handled": True, "say": str(a[1]() or "Done.")[:1500]}
+            except Exception as e:
+                print("skill for phone failed:", a[0].key, e)
+                return {"handled": True, "say": f"My {a[0].name} skill hiccuped."}
         for sk, m in self.skill_mgr.candidates(text):
             if sk.key not in allowed:        # don't let a looser skill answer instead ("lock my pc" isn't asking how it's doing)
                 return {"handled": True, "say": f"My {sk.name} skill is off for phones. You can turn it on at the PC: right-click me, Menu, Skills."}
             try:
-                r = sk.module.run(text, m, SkillContext(self.skill_mgr, sk, phone=True))
+                r = sk.module.run(text, m, SkillContext(self.skill_mgr, sk, phone=True, who=fid))
             except Exception as e:
                 print("skill for phone failed:", sk.key, e)
                 r = f"My {sk.name} skill hiccuped."
@@ -89,7 +96,7 @@ class AskingMixin:
         """One of my skills, if it's on: (its module, a context for it)."""
         from skills import SkillContext
         sk = next((s for s in self.skill_mgr.skills if s.key == key and self.skill_mgr.enabled(s)), None)
-        return (sk.module, SkillContext(self.skill_mgr, sk)) if sk else (None, None)
+        return (sk.module, SkillContext(self.skill_mgr, sk, auto=True)) if sk else (None, None)
 
     def startable(self):
         """What a phone may start here, by name: {"routine" | "shortcut" | "app": {name: how}}."""

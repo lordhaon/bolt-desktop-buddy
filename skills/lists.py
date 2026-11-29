@@ -57,9 +57,15 @@ def run(text, match, ctx):
             return "📝 No notes yet. Say \"take a note: …\""
         return "📝 " + " · ".join(n["text"] for n in notes[-8:])
     if re.search(r"\b(?:clear|delete|erase) (?:all )?(?:my |the )?notes\b", t, re.I):
-        data["notes"] = []
-        _save(ctx, data)
-        return "📝 Notes cleared."
+        if not notes:
+            return "📝 There are no notes to clear."
+
+        def wipe():
+            d = _load(ctx)
+            d["notes"] = []
+            _save(ctx, d)
+            return "📝 Notes cleared."
+        return ctx.confirm(f"📝 Clear your {len(notes)} note{'s' * (len(notes) != 1)}?", wipe)
 
     m = re.search(r"\badd\s+(.+?)\s+to\s+(?:my |the )?([\w\- ]+?)\s*list\b", t, re.I)
     if m:
@@ -82,9 +88,16 @@ def run(text, match, ctx):
     m = re.search(r"\b(?:clear|empty|delete|erase)\s+(?:my |the )?([\w\- ]+?)\s*list\b", t, re.I)
     if m:
         name = _list_name(m.group(1))
-        lists.pop(name, None)
-        _save(ctx, data)
-        return f"🗑️ Your {name} list is empty."
+        n = len(lists.get(name) or [])
+        if not n:
+            return f"Your {name} list is already empty."
+
+        def empty():
+            d = _load(ctx)
+            d.get("lists", {}).pop(name, None)
+            _save(ctx, d)
+            return f"🗑️ Your {name} list is empty."
+        return ctx.confirm(f"🗑️ Clear your {name} list ({n} item{'s' * (n != 1)})?", empty)
     m = re.search(r"\b(?:what'?s|what is|read|show|tell me)\s+(?:on\s+)?(?:me\s+)?(?:my |the )?([\w\- ]+?)\s*list\b", t, re.I)
     if m:
         name = _list_name(m.group(1))

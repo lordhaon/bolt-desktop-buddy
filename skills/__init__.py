@@ -21,6 +21,9 @@ A skill file defines:
     ctx.on_ui(fn)           run fn on the UI thread (needed to touch Bolt himself)
     ctx.call_ui(fn)         the same, but waits and returns the result (for the clipboard, say)
     ctx.phone               True when your phone is asking (keep to what's fine from there)
+    ctx.confirm(question, fn)   return this instead of doing something that can't be taken back: it asks, and fn runs on a "yes"
+                            (fn returns what to say). In a routine or from a menu button fn runs straight away.
+    ctx.auto                True in a routine or from a menu button: nobody is there to answer
     ctx.bot                 the Bot widget (only use it inside ctx.on_ui)
     ctx.data_dir            folder for files your skill keeps (skills/data)
 
@@ -33,6 +36,7 @@ import json
 import re
 import sys
 import threading
+import time
 import traceback
 import urllib.request
 from pathlib import Path
@@ -44,6 +48,9 @@ from paths import USER_SKILLS_DIR
 BUILTIN_SKILLS_DIR = Path(__file__).resolve().parent     # the skills that ship with the bot
 SKILLS_DIR = USER_SKILLS_DIR                              # your own skills (same folder when run from source)
 DATA_DIR = USER_SKILLS_DIR / "data"
+CONFIRM_SECS = 60
+YES = re.compile(r"^(?:yes|yep|yeah|yup|sure|ok|okay|do it|go ahead|confirm|yes please|yes do it|yes i'?m sure|i'?m sure)$", re.I)
+NO = re.compile(r"^(?:no|nope|nah|no thanks|no thank you|cancel|never ?mind|stop|don'?t|don'?t do it|forget it)$", re.I)
 
 
 class Skill:
@@ -60,8 +67,8 @@ class Skill:
 
 
 class SkillContext:
-    def __init__(self, manager, skill, phone=False):
-        self._m, self._skill, self.phone = manager, skill, phone
+    def __init__(self, manager, skill, phone=False, auto=False, who=""):
+        self._m, self._skill, self.phone, self.auto, self._who = manager, skill, phone, auto, who
         self.bot = manager.bot
         self.data_dir = DATA_DIR
 
@@ -78,6 +85,12 @@ class SkillContext:
 
     def on_ui(self, fn):
         self._m.ui.emit(fn)
+
+    def confirm(self, question, fn):
+        if self.auto:
+            return fn()
+        self._m.asked[self._who] = (time.time() + CONFIRM_SECS, self._skill, fn)
+        return f"{question} (yes or no)"
 
     def call_ui(self, fn, timeout=5):
         """Run fn on the UI thread and wait for what it returns."""
@@ -114,6 +127,7 @@ class SkillManager(QObject):
         self.save_config = save_config
         self.skills = []
         self.errors = {}
+        self.asked = {}          # who was asked "are you sure?": {"" for you here, or a phone: (until, skill, what to do)}
         self.ui.connect(lambda fn: fn())
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         self.load()
@@ -160,8 +174,31 @@ class SkillManager(QObject):
                 out.append((sk, m))
         return out
 
+    def answer(self, text, who=""):
+        """The question waiting for a yes or no, if this answers it: (its skill, what to do about it) or None.
+        Anything else said instead counts as moving on."""
+        q = self.asked.pop(who, None)
+        if not q or time.time() > q[0] or not self.enabled(q[1]):
+            return None
+        t = re.sub(r"[^\w' ]+", "", text.replace("’", "'")).strip()
+        t = re.sub(rf"\s+{re.escape(self.bot.cfg.get('name', 'Bolt'))}$", "", t, flags=re.I)
+        if YES.match(t):
+            return q[1], q[2]
+        return (q[1], lambda: "Okay, I won't.") if NO.match(t) else None
+
     def try_handle(self, text, voice=False, first=False):
         """True if some skill pattern matched; the answer (or None) arrives later via `reply`."""
+        a = self.answer(text) if first else None
+        if a:
+            def do():
+                try:
+                    r = a[1]()
+                except Exception as e:
+                    traceback.print_exc()
+                    r = f"My {a[0].name} skill hiccuped: {e}"
+                self.reply.emit(str(r or "Done."), text, voice)
+            threading.Thread(target=do, daemon=True).start()
+            return True
         cands = [c for c in self.candidates(text) if c[0].first or not first]
         if not cands:
             return False
