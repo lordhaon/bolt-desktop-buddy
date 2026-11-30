@@ -276,6 +276,12 @@ to a new name (no leading `_`), set `NAME`, `EXAMPLES`, a `PATTERN` regex for wh
 `run(text, match, ctx)` that returns what Bolt should say (or `None` to let the AI answer). Then click **Reload skills** in the
 menu's Skills page. The template explains `ctx`: settings, asking the AI, making Bolt do tricks, and so on.
 
+**Plugins:** a skill can do more: have its own settings (in **Connections…**, with passwords kept in Windows Credential Manager), a page in the menu, right-click items, `/commands`, timers, notice what you say and what Bolt does, and change how he does it. All from its own file, so nothing in Bolt has to be edited and updating him leaves it alone.
+- **Having an AI make one?** **Menu…** → **Skills** → **Copy guide for an AI**, paste it there and say what you want. Then **Add a plugin…** with the `.py` or `.zip` you get back. The guide is [PLUGINS.md](PLUGINS.md).
+- A plugin is a program: it can do anything you can do on your PC, so only add ones you trust. Replacing one keeps the old one next to it as a backup.
+- One that fails is left out and says why on the Skills page. If Bolt ever won't start because of one, it's skipped the next time, and `Bolt.exe --safe` starts without any of them.
+- Plugins run on the PC. Your phone can use one through it if you tick it for phones in **Skills**.
+
 ## Home Assistant
 Right-click Bolt → **Menu…** → Settings → **Connections (Home Assistant, email)…** → *Home Assistant* tab:
 1. Tick **Connect to Home Assistant**, then enter its URL (e.g. `http://192.168.2.x:8123`).

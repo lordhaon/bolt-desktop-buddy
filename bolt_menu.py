@@ -887,7 +887,8 @@ class ClipboardPage(Page):
 # ------------------------------------------------------------ skills
 class SkillsPage(Page):
     TITLE, ICON = "Skills", "🧩"
-    HELP = "What he can do besides chat. Untick one to turn it off; it saves at once."
+    HELP = ("What he can do besides chat, and the plugins you've added (marked 🧩). Untick one to turn it off; it saves at once. "
+            "Plugins are kept in your own folder, so updating Bolt leaves them alone.")
 
     def build(self):
         self.list = QListWidget()
@@ -905,7 +906,8 @@ class SkillsPage(Page):
         right.addWidget(self.name)
         right.addWidget(self.about)
         right.addWidget(self.phone)
-        right.addLayout(row(self.page_btn, None))
+        self.set_btn = button("⚙ Settings…", self.open_settings, True)
+        right.addLayout(row(self.page_btn, self.set_btn, None))
         self.say_head = label("Things to say", "h")
         right.addWidget(self.say_head)
         right.addWidget(self.examples, 1)
@@ -914,8 +916,9 @@ class SkillsPage(Page):
         box.addWidget(self.list, 2)
         box.addLayout(right, 3)
         self.lay.addLayout(box, 1)
-        self.lay.addLayout(row(button("Open skills folder", self.open_folder), button("Reload skills", self.reload), None))
-        self.note = label("Make your own: copy _example_skill.py in the skills folder, edit it, then press Reload skills.", "help")
+        self.lay.addLayout(row(button("Add a plugin…", self.add_plugin, True), button("Open folder", self.open_folder), None))
+        self.lay.addLayout(row(button("Reload skills", self.reload), button("Copy guide for an AI", self.copy_guide, tip="Paste it to Grok, ChatGPT or Claude so it knows how to write a plugin for Bolt."), None))
+        self.note = label("Want an AI to make one? Press Copy guide for an AI, paste it there, and say what you want. Then Add a plugin…", "help")
         self.lay.addWidget(self.note)
 
     def key(self):
@@ -930,7 +933,7 @@ class SkillsPage(Page):
         self.list.blockSignals(True)
         self.list.clear()
         for s in sorted(mgr.skills, key=lambda s: s.name.lower()):
-            it = QListWidgetItem(s.name)
+            it = QListWidgetItem(("🧩 " if s.mine else "") + s.name)
             it.setData(Qt.UserRole, s.key)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
             it.setCheckState(Qt.Checked if mgr.enabled(s) else Qt.Unchecked)
@@ -945,6 +948,9 @@ class SkillsPage(Page):
         self.show_skill()
 
     def my_page(self):
+        for sk, title, area in self.win.plugin_pages:
+            if sk.key == self.key():
+                return title
         return next((p.TITLE for p in self.win.pages.values() if p.SKILL and p.SKILL == self.key()), "Focus timer" if self.key() == "focus" else None)
 
     def show_skill(self):
@@ -953,11 +959,15 @@ class SkillsPage(Page):
         for w in (self.phone, self.say_head, self.examples):
             w.setVisible(bool(s))
         self.page_btn.setVisible(bool(s and self.my_page()))
+        self.set_btn.setVisible(bool(s and s.settings))
         if not s:
             self.name.setText(f"{key}.py" if key else "")
             return self.about.setText(self.bot.skill_mgr.errors.get(key, ""))
         self.name.setText(s.name)
-        self.about.setText(s.description)
+        extra = " · ".join(x for x in (f"version {s.module.VERSION}" if getattr(s.module, "VERSION", "") else "",
+                                       f"by {s.module.AUTHOR}" if getattr(s.module, "AUTHOR", "") else "") if x)
+        bad = self.bot.skill_mgr.plugins.trouble.get(key)
+        self.about.setText(s.description + (f"\n{extra}" if extra else "") + (f"\n⚠ {bad}" if bad else ""))
         self.phone.setChecked(key in self.bot.phone_skills())
         for e in s.examples:
             it = QListWidgetItem(e)
@@ -990,9 +1000,56 @@ class SkillsPage(Page):
 
     def reload(self):
         n = self.bot.skill_mgr.load()
+        self.win.sync_plugins()
+        QTimer.singleShot(1500, self.win.sync_plugins)       # once they've started
         self.refresh()
         bad = len(self.bot.skill_mgr.errors)
         self.note.setText(f"{n} skills loaded." + (f" {bad} didn't load." if bad else ""))
+
+    def open_settings(self):
+        from connections import STYLE as CSTYLE
+        from plugin_settings import SettingsWindow
+        from skills import SkillContext
+        s = self.sk()
+        if not s:
+            return
+        try:
+            self.dlg = SettingsWindow(s, SkillContext(self.bot.skill_mgr, s, auto=True), CSTYLE)
+        except Exception as e:
+            return self.note.setText(f"Its settings didn't work: {e}")
+        themes.skin(self.dlg)
+        self.dlg.accepted.connect(lambda: self.note.setText("Settings saved."))
+        self.dlg.show()
+
+    def add_plugin(self):
+        import plugins
+        from skills import SKILLS_DIR
+        path = QFileDialog.getOpenFileName(self, "Add a plugin", "", "Plugins (*.py *.zip)")[0]
+        if not path:
+            return
+        name, bad = plugins.inspect(path)
+        if bad:
+            return self.note.setText(bad)
+        old = (SKILLS_DIR / f"{name}.py").exists() or (SKILLS_DIR / name).exists()
+        if not yes(self, f"{'Replace' if old else 'Add'} the plugin {name}?\n\nA plugin is a program: it can do anything you can do on this PC, "
+                         "including reading your files and Bolt's saved passwords. Only add ones you trust." + ("\n\nThe one it replaces is kept as a backup." if old else "")):
+            return
+        try:
+            plugins.install(path, SKILLS_DIR)
+        except (ValueError, OSError) as e:
+            return self.note.setText(f"I couldn't add it: {e}")
+        self.reload()
+        err = self.bot.skill_mgr.errors.get(name)
+        self.note.setText(f"Added {name}, but it didn't load: {err}" if err else f"Added {name}.")
+
+    def copy_guide(self):
+        from PySide6.QtGui import QGuiApplication
+        from paths import APP_DIR
+        try:
+            QGuiApplication.clipboard().setText((APP_DIR / "PLUGINS.md").read_text(encoding="utf-8"))
+            self.note.setText("Copied. Paste it to your AI, then tell it what you want the plugin to do.")
+        except OSError:
+            self.note.setText("I couldn't find the guide.")
 
     def open_folder(self):
         """Your skills folder, with the example skill copied in so you have something to start from."""
@@ -1002,6 +1059,9 @@ class SkillsPage(Page):
         ex = SKILLS_DIR / "_example_skill.py"
         if not ex.exists() and (BUILTIN_SKILLS_DIR / "_example_skill.py").exists():
             shutil.copy(BUILTIN_SKILLS_DIR / "_example_skill.py", ex)
+        from paths import APP_DIR
+        if SKILLS_DIR != BUILTIN_SKILLS_DIR and (APP_DIR / "PLUGINS.md").exists():
+            shutil.copy(APP_DIR / "PLUGINS.md", SKILLS_DIR / "_PLUGINS.md")
         os.startfile(SKILLS_DIR)
 
 
@@ -1105,6 +1165,38 @@ class SettingsPage(Page):
 PAGES = [HomePage, RemindersPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ScriptsPage, CalendarPage, ClipboardPage, SkillsPage, PlayPage, FriendsPage, SettingsPage]
 
 
+class PluginPage(Page):
+    """A page a plugin makes: its make_page(ctx) returns a QWidget, and refresh_page(ctx) (if it has one) runs when it's shown."""
+    def __init__(self, win, sk, title, icon):
+        self.sk, self.TITLE, self.ICON = sk, title, icon
+        super().__init__(win)
+
+    def ctx(self):
+        from skills import SkillContext
+        return SkillContext(self.bot.skill_mgr, self.sk, auto=True)
+
+    def build(self):
+        try:
+            w = self.sk.module.make_page(self.ctx())
+            if not isinstance(w, QWidget):
+                raise TypeError("make_page should return a QWidget")
+            self.lay.addWidget(w, 1)
+        except Exception as e:
+            self.bot.skill_mgr.plugins.broke(self.sk.key, f"its page failed: {type(e).__name__}: {e}")
+            lb = label(f"This page didn't work: {type(e).__name__}: {e}")
+            lb.setTextFormat(Qt.PlainText)
+            self.lay.addWidget(lb)
+            self.lay.addStretch(1)
+
+    def refresh(self):
+        fn = getattr(self.sk.module, "refresh_page", None)
+        if callable(fn):
+            try:
+                fn(self.ctx())
+            except Exception as e:
+                self.bot.skill_mgr.plugins.broke(self.sk.key, f"refresh_page failed: {type(e).__name__}: {e}")
+
+
 class BoltMenu(QDialog):
     answered = Signal(object, str)
 
@@ -1133,6 +1225,7 @@ class BoltMenu(QDialog):
             self.nav.addItem(f"{cls.ICON}  {cls.TITLE}")
         lay.addWidget(self.nav)
         lay.addWidget(self.stack, 1)
+        self.plugin_pages = []
         self.nav.currentRowChanged.connect(self._go)
         self.timer = QTimer(self, interval=1000, timeout=self._tick)
         self.nav.setCurrentRow(0)
@@ -1161,7 +1254,37 @@ class BoltMenu(QDialog):
         if p.TICKS and p.isEnabled():
             p.refresh()
 
+    def sync_plugins(self):
+        """The pages plugins add come after Bolt's own."""
+        want = self.bot.skill_mgr.plugins.pages()
+        if [(s, t) for s, t, _ in want] == [(s, t) for s, t, _ in self.plugin_pages]:
+            return
+        row_ = self.nav.currentRow()
+        self.nav.blockSignals(True)
+        for _, _, area in self.plugin_pages:
+            i = self.stack.indexOf(area)
+            self.stack.removeWidget(area)
+            self.nav.takeItem(i)
+            self.pages.pop(next(k for k, p in self.pages.items() if p is area.widget()))
+            area.deleteLater()
+        self.plugin_pages = []
+        for sk, title, icon in want:
+            name = title
+            while name in self.pages:
+                name += " "
+            page = self.pages[name] = PluginPage(self, sk, title, icon)
+            area = QScrollArea(widgetResizable=True)
+            area.setWidget(page)
+            self.stack.addWidget(area)
+            self.nav.addItem(f"{icon}  {title}")
+            self.plugin_pages.append((sk, title, area))
+        self.nav.setCurrentRow(min(max(0, row_), self.nav.count() - 1))
+        self.nav.blockSignals(False)
+        themes.skin(self)
+        self.stack.setCurrentIndex(self.nav.currentRow())
+
     def open_at(self, title=None):
+        self.sync_plugins()
         want = (title or "").strip().lower()
         hit = next((i for i, t in enumerate(self.pages) if want and t.lower().startswith(want)), None)
         if hit is not None:
@@ -1198,5 +1321,6 @@ class BoltMenu(QDialog):
                 r = f"That didn't work: {e}"
             if time.time() - started < 0.05:
                 time.sleep(0.05)
+            self.bot.skill_mgr.did(sk, text, r, "menu")
             self.answered.emit(done, str(r or "Hmm, I'm not sure what to do with that."))
         threading.Thread(target=work, daemon=True).start()

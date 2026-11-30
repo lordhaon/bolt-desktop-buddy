@@ -6,21 +6,23 @@ import threading
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+                               QLineEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from homeassist import HomeAssistant
 from mailcheck import PRESETS, MailChecker
+from plugin_settings import SettingsForm
 from secrets_store import get_secret, set_secret
 
 STYLE = """
 QDialog, QWidget#tab { background:#1e222b; color:#e6e6e6; }
 QLabel { color:#cfd6e4; }
 QLabel#help { color:#8f98a8; }
-QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox { background:#2a2f3a; color:#e6e6e6; border:1px solid #3d4452;
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit { background:#2a2f3a; color:#e6e6e6; border:1px solid #3d4452;
     border-radius:4px; padding:4px; }
 QCheckBox { color:#e6e6e6; }
 QTabWidget::pane { border:1px solid #3d4452; }
 QTabBar::tab { background:#2a2f3a; color:#cfd6e4; padding:6px 14px; }
+QScrollArea { border:none; background:#1e222b; }
 QTabBar::tab:selected { background:#3a4150; color:#fff; }
 QPushButton { background:#3a4150; color:#fff; border:none; border-radius:4px; padding:6px 12px; }
 QPushButton:hover { background:#4a5366; }
@@ -45,7 +47,7 @@ class _Relay(QObject):
 class ConnectionsWindow(QDialog):
     saved = Signal(dict)
 
-    def __init__(self, cfg, parent=None):
+    def __init__(self, cfg, parent=None, plugins=()):
         super().__init__(parent)
         self.setWindowTitle("Connections")
         self.setWindowFlag(Qt.WindowStaysOnTopHint)
@@ -57,6 +59,17 @@ class ConnectionsWindow(QDialog):
         tabs = QTabWidget()
         tabs.addTab(self._ha_tab(cfg), "Home Assistant")
         tabs.addTab(self._mail_tab(cfg), "Email")
+        self.tabs, self.forms = tabs, []
+        for sk, ctx in plugins:                        # the ones with settings
+            try:
+                form = SettingsForm(sk, ctx)
+            except Exception as e:
+                print(f"plugin {sk.key}: its settings didn't work:", e)
+                continue
+            area = QScrollArea(widgetResizable=True)
+            area.setWidget(form)
+            tabs.addTab(area, sk.name[:20])
+            self.forms.append((form, area))
         lay = QVBoxLayout(self)
         lay.addWidget(tabs, 1)
         row = QHBoxLayout()
@@ -175,6 +188,9 @@ class ConnectionsWindow(QDialog):
 
     # ------------------------------------------------------------ save
     def save(self):
+        for form, area in self.forms:
+            if form.save():
+                return self.tabs.setCurrentWidget(area)
         if self.ha_token.text().strip():
             set_secret("ha_token", self.ha_token.text().strip())
         if self.mail_pass.text():

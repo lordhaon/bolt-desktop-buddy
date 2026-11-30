@@ -1190,7 +1190,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.listener.woke.connect(self.on_wake)
         self.listener.level.connect(lambda v: setattr(self, "mic_level", v))
         self.listener.thinking.connect(self.on_listen_thinking)
-        self.listener.heard.connect(self.on_heard)
+        self.listener.heard.connect(self._heard)
         self.chimes = {}
         try:
             cdir = Path(os.environ.get("TEMP", ".")) / "taskbar_bot"
@@ -1212,6 +1212,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.connections_win = None
         self.apply_connections()
         self._stream_chat = stream_chat
+        self.own_settings = set(DEFAULT_CONFIG)
         self.skill_mgr = SkillManager(self, save_config)
         self.skill_mgr.reply.connect(self.on_skill_reply)
         self.menu_win = None
@@ -1232,7 +1233,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.bubble.clicked.connect(self.on_bubble_click)
         self.pending_convo = False
         self.chat = ChatBox(self.chat_title())
-        self.chat.send.connect(self.on_user_message)
+        self.chat.send.connect(self._typed)       # looks the real one up each time, so a plugin can wrap it
         self.chat.closed.connect(lambda: None if self.task_active else self.set_state("idle", 40))
 
         self.reminders = self.load_reminders()
@@ -1290,6 +1291,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
             self.show()
             QTimer.singleShot(800, self.greet)
         QTimer.singleShot(3000, self.check_health)
+        QTimer.singleShot(1500, self.skill_mgr.plugins.start_all)
 
     # ---------------------------------------------------------------- helpers
     def area(self):
@@ -1349,7 +1351,16 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
     def speak(self, text):
         self.voice.say(text)
 
+    def _typed(self, text):
+        self.on_user_message(text)
+
+    def _heard(self, text):
+        self.on_heard(text)
+
     def say(self, text, secs=8, voice=True):
+        mgr = getattr(self, "skill_mgr", None)             # (he can speak before his skills are loaded)
+        if mgr and not mgr.plugins.saying:
+            mgr.plugins.tell("on_say", text)
         if voice:
             self.speak(text)
         if self.chat.isVisible():
@@ -1687,6 +1698,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
             pet = self.is_pet()
             try:
                 applib.launch(match)
+                self.skill_mgr.plugins.action(kind="app", name=match["name"], source=getattr(self, "asked_by", "chat"))
                 self.later(500, lambda: self.say(random.choice([
                     f"Bibbidi-bobbidi... {match['name']}! ✨", "Poof! It's open.",
                     "Ta-da! ✨", f"Here's {match['name']}, fresh from the forest."] if pet else [
@@ -2374,8 +2386,36 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.update_action = m.addAction("Check for updates", lambda: self.updater.check(manual=True))
         self.update_action.setVisible(False)               # shows up when there is one
         m.addSeparator()
-        m.addAction("Quit", self.quit)
+        quit_ = m.addAction("Quit", self.quit)
+        mine = []
+
+        def refresh():                                     # whatever the plugins add, fresh each time
+            for a in mine:
+                m.removeAction(a)
+            mine.clear()
+            for label, sk, fn in self.skill_mgr.plugins.menu_items()[:12]:
+                a = QAction(label, m)
+                a.triggered.connect(lambda _=False, sk=sk, fn=fn: self.run_plugin(sk, fn))
+                m.insertAction(quit_, a)
+                mine.append(a)
+            if mine:
+                mine.append(m.insertSeparator(quit_))
+        m.aboutToShow.connect(refresh)
         return m
+
+    def run_plugin(self, sk, fn, *args):
+        """Something a plugin added (a menu item, a /command): off this thread, and what it returns is said."""
+        from skills import SkillContext
+
+        def work():
+            try:
+                r = fn(*args, SkillContext(self.skill_mgr, sk))
+            except Exception as e:
+                print(f"plugin {sk.key}:", e)
+                r = f"My {sk.name} plugin hiccuped: {e}"
+            if r:
+                self.skill_mgr.ui.emit(lambda: self.say_logged(str(r), max(5, min(30, len(str(r)) / 14))))
+        threading.Thread(target=work, daemon=True).start()
 
     def open_menu(self, page=None):
         if self.menu_win is None:
@@ -2565,6 +2605,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.quit()
 
     def quit(self):
+        self.skill_mgr.plugins.stop_all()
+        self.skill_mgr.plugins.loaded()
         self.voice.stop()
         self.media_watcher.stop()
         self.note_watcher.stop()
@@ -2603,6 +2645,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
             return self.command(text)
         if not (skip_ha or skip_skills):
             self.earn_xp("chat")
+            self.asked_by = "voice" if voice else "chat"
+            self.skill_mgr.plugins.tell("on_message", text, self.asked_by)
         if not (skip_ha or skip_skills) and self.skill_mgr.try_handle(text, voice, first=True):
             return                                         # your own routines and shortcuts come before anything else
         if OPEN_MENU.match(text.strip()):
@@ -2742,6 +2786,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
                             3, voice=False)
         if re.fullmatch(r"(never ?mind|cancel|stop|nothing|forget it)\W*", text, re.I):
             self.pending_reminder = None
+            self.skill_mgr.asked.pop("", None)
+            self.skill_mgr.plugins.cancel()
             return self.say("Okay!", 2)
         if not self.chat.isVisible():
             self.bubble.show_text(f"🎙️ “{text}”", 4)
@@ -2870,6 +2916,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         elif cmd == "skills":
             if rest.strip().lower() == "reload":
                 n = self.skill_mgr.load()
+                if self.menu_win:
+                    self.menu_win.sync_plugins()
                 return self.chat.note(f"Reloaded {n} skills." + (f" Broken: {', '.join(self.skill_mgr.errors)}"
                                                                  if self.skill_mgr.errors else ""))
             self.open_skills()
@@ -2908,6 +2956,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         elif cmd == "mute":
             self.mute_action.setChecked(not self.mute_action.isChecked())
             self.chat.note("Muted." if self.cfg["muted"] else "Unmuted.")
+        elif self.skill_mgr.plugins.command(cmd):
+            self.run_plugin(*self.skill_mgr.plugins.command(cmd), rest.strip())
         else:
             self.chat.note(f"Unknown command /{cmd}. Try /help")
 
@@ -3038,7 +3088,9 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
     def open_connections(self):
         if self.connections_win and self.connections_win.isVisible():
             return self.connections_win.raise_()
-        self.connections_win = ConnectionsWindow(self.cfg)
+        from skills import SkillContext
+        self.connections_win = ConnectionsWindow(self.cfg, plugins=[(s, SkillContext(self.skill_mgr, s, auto=True)) for s in self.skill_mgr.skills
+                                                                    if s.settings and self.skill_mgr.enabled(s)])
         themes.track(self.connections_win)
         self.connections_win.saved.connect(self.save_connections)
         self.connections_win.show()
@@ -3068,6 +3120,11 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         (off.discard if on else off.add)(key)
         self.cfg["skills_disabled"] = sorted(off)
         save_config(self.cfg)
+        sk = next((s for s in self.skill_mgr.skills if s.key == key), None)
+        if on and sk:
+            threading.Thread(target=self.skill_mgr.plugins.start, args=(sk,), daemon=True).start()
+        else:
+            self.skill_mgr.plugins.stop(key)
 
     def set_phone_skill(self, key, on):
         mine = set(self.phone_skills())
@@ -3097,6 +3154,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         if not self.task_active and self.state in ("idle", "walk", "sit", "talk"):
             self.set_state("alert")
             self.alert_ticks = 30                          # quick antenna blink: done!
+        self.skill_mgr.plugins.action(kind="ha", text=text, reply=reply, source="voice" if voice else "chat")
         self.say("🏠 " + reply, 5)
 
     def on_new_mail(self, items):
@@ -3184,6 +3242,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.reminders.sort(key=lambda r: r["due"])
         if not self.save_reminders():
             return
+        self.skill_mgr.plugins.action(kind="reminder", what=what, due=r["due"], repeat=repeat, source=getattr(self, "asked_by", "chat"))
         clock = f"{due:%I:%M %p}".lstrip("0")
         if repeat:
             first = "today" if due.date() == datetime.now().date() else (
@@ -3526,6 +3585,14 @@ def main():
         try:
             import skills
             mgr = skills.SkillManager(None, lambda *a: None)
+            missing = []
+            for mod in ("xml.etree.ElementTree", "sqlite3", "csv", "decimal", "concurrent.futures", "html.parser", "email.mime.text", "http.cookiejar", "zoneinfo",
+                        "statistics", "uuid", "imaplib", "smtplib", "asyncio", "logging.handlers", "configparser", "fractions", "colorsys", "wave"):
+                try:
+                    __import__(mod)
+                except Exception as e:
+                    missing.append(f"{mod} ({e})")
+            out.append("ok   Python's own modules for plugins" if not missing else f"FAIL plugin modules: {missing}")
             out.append(f"ok   skills: {len(mgr.skills)} loaded, errors: {mgr.errors or 'none'}")
         except Exception as e:
             out.append(f"FAIL skills: {e}")

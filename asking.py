@@ -77,7 +77,9 @@ class AskingMixin:
         a = self.skill_mgr.answer(text, fid)
         if a and a[0].key in allowed:
             try:
-                return {"handled": True, "say": str(a[1]() or "Done.")[:1500]}
+                r = str(a[1]() or "Done.")
+                self.skill_mgr.did(a[0], a[2], r, "phone")
+                return {"handled": True, "say": r[:1500]}
             except Exception as e:
                 print("skill for phone failed:", a[0].key, e)
                 return {"handled": True, "say": f"My {a[0].name} skill hiccuped."}
@@ -85,11 +87,12 @@ class AskingMixin:
             if sk.key not in allowed:        # don't let a looser skill answer instead ("lock my pc" isn't asking how it's doing)
                 return {"handled": True, "say": f"My {sk.name} skill is off for phones. You can turn it on at the PC: right-click me, Menu, Skills."}
             try:
-                r = sk.module.run(text, m, SkillContext(self.skill_mgr, sk, phone=True, who=fid))
+                r = sk.module.run(text, m, SkillContext(self.skill_mgr, sk, phone=True, who=fid, text=text))
             except Exception as e:
                 print("skill for phone failed:", sk.key, e)
                 r = f"My {sk.name} skill hiccuped."
             if r:
+                self.skill_mgr.did(sk, text, r, "phone")
                 return {"handled": True, "say": str(r)[:1500]}
         return {"handled": False}
 
@@ -152,6 +155,8 @@ class AskingMixin:
             except Exception as e:
                 print("couldn't start for the phone:", kind, n, e)
                 said.append(f"{n} didn't work.")
+                continue
+            self.skill_mgr.plugins.action(kind="run", what=kind, name=n, source="phone")
         who = self.link.display(fid)
         head = f"📱 {who}: {name}" + (f" ({why})" if why else "") + "."
         if opened:

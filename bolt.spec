@@ -1,9 +1,11 @@
 # PyInstaller recipe for Bolt.exe:   pyinstaller bolt.spec --noconfirm
 # Makes dist\Bolt\ (a folder app). The Inno Setup script (installer\bolt.iss) turns that into BoltSetup.exe.
 # Voice models are NOT bundled: the setup wizard downloads them into %APPDATA%\Bolt\models if you want them.
-from PyInstaller.utils.hooks import collect_all
+import sys
 
-datas = [("skills/*.py", "skills"), ("media_watch.ps1", "."), ("send_alert.ps1", "."), ("bolt.ico", ".")]
+from PyInstaller.utils.hooks import collect_all, collect_submodules
+
+datas = [("skills/*.py", "skills"), ("media_watch.ps1", "."), ("send_alert.ps1", "."), ("bolt.ico", "."), ("PLUGINS.md", ".")]
 binaries = []
 hidden = [
     # built-in skills are loaded from files at runtime, so PyInstaller can't see what they import
@@ -12,6 +14,13 @@ hidden = [
     "truststore", "qrcode", "setup_wizard", "modeldl", "send_with_bolt", "updater", "version",
     "calfeed", "hashlib", "subprocess", "win32api", "win32process",
 ]
+# plugins may use anything in Python's standard library, so all of it comes along (but not its tests and desktop toys)
+SKIP = {"tkinter", "turtle", "turtledemo", "idlelib", "test", "lib2to3", "ensurepip", "venv", "distutils", "antigravity", "this", "msilib", "pydoc_data"}
+for name in sorted(sys.stdlib_module_names - SKIP):
+    if not name.startswith("_"):
+        mods = collect_submodules(name, filter=lambda n: ".test" not in n and "idlelib" not in n)
+        hidden += mods or [name]
+hidden += ["plugins", "plugin_settings", "connections", "secrets_store", "paths"]
 for pkg in ("vosk", "faster_whisper", "ctranslate2", "onnxruntime", "av", "tokenizers"):
     d, b, h = collect_all(pkg)
     datas += d

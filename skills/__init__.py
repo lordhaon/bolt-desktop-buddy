@@ -27,12 +27,16 @@ A skill file defines:
     ctx.bot                 the Bot widget (only use it inside ctx.on_ui)
     ctx.data_dir            folder for files your skill keeps (skills/data)
 
+A skill can be a plugin too: settings, its own menu page, timers, commands, and changing what Bolt does. See PLUGINS.md.
+A bigger one can be a folder with an __init__.py instead of one file.
+
 For web requests use skills.get_json(url): it verifies HTTPS with Windows' own certificate store.
 
 Files starting with "_" are ignored. Drop a new file in here and choose Reload in the Skills window.
 """
 import importlib.util
 import json
+import os
 import re
 import sys
 import threading
@@ -43,7 +47,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+import plugins
 from paths import USER_SKILLS_DIR
+from version import VERSION
 
 BUILTIN_SKILLS_DIR = Path(__file__).resolve().parent     # the skills that ship with the bot
 SKILLS_DIR = USER_SKILLS_DIR                              # your own skills (same folder when run from source)
@@ -64,11 +70,13 @@ class Skill:
         self.priority = int(getattr(module, "PRIORITY", 50))
         self.wanted = getattr(module, "wanted", None)
         self.first = bool(getattr(module, "FIRST", False))
+        self.settings, self.mine = [], False          # its SETTINGS; whether it's one of yours (not built in)
 
 
 class SkillContext:
-    def __init__(self, manager, skill, phone=False, auto=False, who=""):
+    def __init__(self, manager, skill, phone=False, auto=False, who="", text=""):
         self._m, self._skill, self.phone, self.auto, self._who = manager, skill, phone, auto, who
+        self.text = text         # what was asked
         self.bot = manager.bot
         self.data_dir = DATA_DIR
 
@@ -89,8 +97,37 @@ class SkillContext:
     def confirm(self, question, fn):
         if self.auto:
             return fn()
-        self._m.asked[self._who] = (time.time() + CONFIRM_SECS, self._skill, fn)
+        self._m.asked[self._who] = (time.time() + CONFIRM_SECS, self._skill, fn, self.text)
         return f"{question} (yes or no)"
+
+    def say(self, text, secs=8):
+        """Have Bolt say something whenever you like (and keep it in the chat)."""
+        def go():
+            self._m.plugins.saying = True              # so a plugin's on_say doesn't hear itself
+            try:
+                self.bot.say_logged(text, secs)
+            finally:
+                self._m.plugins.saying = False
+        self._m.ui.emit(go)
+
+    def every(self, secs, fn):
+        """Run fn on a background thread every `secs` seconds, until the plugin is turned off or reloaded."""
+        self._m.plugins.every(self._skill.key, secs, fn)
+
+    def after(self, secs, fn):
+        self._m.plugins.every(self._skill.key, secs, fn, once=True)
+
+    def wrap(self, name, fn, target=None):
+        """Run fn(original, *args) whenever Bolt would call his own `name` (call original(*args) to do the usual thing)."""
+        target = self.bot if target is None else target
+        self.call_ui(lambda: self._m.plugins.wraps.add(self._skill.key, target, name, fn, self._m.plugins.broke))
+
+    def secret(self, name):
+        """One of your SETTINGS secrets, from Windows Credential Manager ("" if there is none)."""
+        if not any(s.get("secret") == name for s in self._skill.settings):
+            raise ValueError(f"{name} isn't one of this plugin's secrets")
+        from secrets_store import get_secret
+        return get_secret(name)
 
     def call_ui(self, fn, timeout=5):
         """Run fn on the UI thread and wait for what it returns."""
@@ -130,31 +167,63 @@ class SkillManager(QObject):
         self.asked = {}          # who was asked "are you sure?": {"" for you here, or a phone: (until, skill, what to do)}
         self.ui.connect(lambda fn: fn())
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        self.load()
+        self.plugins = plugins.Plugins(self, lambda sk: SkillContext(self, sk, auto=True), DATA_DIR / "loading.txt")
+        self.safe = "--safe" in sys.argv                    # Bolt without your own skills, in case one gets in the way
+        self.load(held=self.plugins.held())
 
-    def load(self):
+    def load(self, held=None):
+        again = self.plugins.started
+        self.plugins.stop_all()
+        self.asked.clear()
         self.skills, self.errors = [], {}
         found = {}
+        lib = str(SKILLS_DIR / "lib")                       # pure Python packages your plugins need
+        if os.path.isdir(lib) and lib not in sys.path and not self.safe:
+            sys.path.append(lib)
         for folder in (BUILTIN_SKILLS_DIR, SKILLS_DIR):     # your own skill wins over a built-in one with the same name
-            for p in sorted(folder.glob("*.py")):
-                if not p.name.startswith("_"):
-                    found[p.stem] = p
-        for path in sorted(found.values(), key=lambda p: p.stem):
-            key = path.stem
+            if self.safe and folder != BUILTIN_SKILLS_DIR:
+                continue
+            for p in sorted(folder.glob("*.py")) + sorted(folder.glob("*/__init__.py")):
+                key = p.parent.name if p.name == "__init__.py" and p.parent != folder else p.stem
+                if not key.startswith("_") and key not in ("data", "lib"):
+                    found[key] = p
+        for key, path in sorted(found.items()):
             modname = f"bolt_skill_{key}"
+            mine = SKILLS_DIR != BUILTIN_SKILLS_DIR and SKILLS_DIR in path.parents
+            if key == held and mine:
+                self.errors[key] = "Bolt stopped while this was loading, so it was left out. Press Reload skills to try it again."
+                continue
             try:
-                spec = importlib.util.spec_from_file_location(modname, path)
+                if mine:
+                    self.plugins.loading(key)
+                for old in [m for m in sys.modules if m.startswith(modname + ".")]:
+                    del sys.modules[old]
+                spec = importlib.util.spec_from_file_location(modname, path, submodule_search_locations=[str(path.parent)] if path.name == "__init__.py" else None)
                 mod = importlib.util.module_from_spec(spec)
                 sys.modules[modname] = mod
                 spec.loader.exec_module(mod)
+                need = getattr(mod, "NEEDS", None)
+                if need and plugins.newer(need, VERSION):
+                    raise ValueError(f"needs Bolt {need} or newer (this is {VERSION})")
+                if getattr(mod, "PATTERN", None) is None and any(hasattr(mod, h) for h in plugins.Plugins.HOOKS + ("on_load", "make_page", "MENU", "COMMANDS")):
+                    mod.PATTERN, mod.run = re.compile(r"(?!)"), (lambda text, match, ctx: None)     # a plugin with nothing to say
                 if not callable(getattr(mod, "run", None)) or getattr(mod, "PATTERN", None) is None:
                     raise ValueError("needs PATTERN and run(text, match, ctx)")
-                self.skills.append(Skill(key, mod))
-            except Exception as e:
+                sk = Skill(key, mod)
+                sk.mine, sk.settings = mine, plugins.settings_of(mod, self.own_keys())
+                self.skills.append(sk)
+            except (Exception, SystemExit) as e:
                 self.errors[key] = f"{type(e).__name__}: {e}"
                 print(f"skill {key} failed to load:", e)
+        self.plugins.loaded()
         self.skills.sort(key=lambda s: (s.priority, s.key))
+        if again:
+            self.plugins.start_all()
         return len(self.skills)
+
+    def own_keys(self):
+        """Bolt's own settings, which a plugin's can't be."""
+        return getattr(self.bot, "own_settings", ())
 
     def enabled(self, skill):
         return skill.key not in (self.bot.cfg.get("skills_disabled") or [])
@@ -183,8 +252,14 @@ class SkillManager(QObject):
         t = re.sub(r"[^\w' ]+", "", text.replace("’", "'")).strip()
         t = re.sub(rf"\s+{re.escape(self.bot.cfg.get('name', 'Bolt'))}$", "", t, flags=re.I)
         if YES.match(t):
-            return q[1], q[2]
-        return (q[1], lambda: "Okay, I won't.") if NO.match(t) else None
+            return q[1], q[2], q[3]
+        return (q[1], lambda: "Okay, I won't.", "") if NO.match(t) else None
+
+    def did(self, sk, text, reply, source):
+        """Tell the plugins what a skill just did (not the questions it asks, or a "no")."""
+        r = str(reply or "")
+        if text and r and not r.endswith("(yes or no)"):
+            self.plugins.action(skill=sk.key, text=text, reply=r, source=source)
 
     def try_handle(self, text, voice=False, first=False):
         """True if some skill pattern matched; the answer (or None) arrives later via `reply`."""
@@ -196,6 +271,7 @@ class SkillManager(QObject):
                 except Exception as e:
                     traceback.print_exc()
                     r = f"My {a[0].name} skill hiccuped: {e}"
+                self.did(a[0], a[2], r, "voice" if voice else "chat")
                 self.reply.emit(str(r or "Done."), text, voice)
             threading.Thread(target=do, daemon=True).start()
             return True
@@ -206,11 +282,12 @@ class SkillManager(QObject):
         def work():
             for sk, m in cands:
                 try:
-                    r = sk.module.run(text, m, SkillContext(self, sk))
+                    r = sk.module.run(text, m, SkillContext(self, sk, text=text))
                 except Exception as e:
                     traceback.print_exc()
                     r = f"My {sk.name} skill hiccuped: {e}"
                 if r:
+                    self.did(sk, text, r, "voice" if voice else "chat")
                     return self.reply.emit(str(r), text, voice)
             self.reply.emit(None, text, voice)
         threading.Thread(target=work, daemon=True).start()
