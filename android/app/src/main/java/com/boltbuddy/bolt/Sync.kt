@@ -227,6 +227,7 @@ object Sync {
         sent = asked
         rev = o.optString("rev")
         status = "✓ In step with the PC"
+        Plugins.refresh()
         val theirs = o.optJSONObject("state") ?: return
         val now = System.currentTimeMillis()
         val (next, show) = SyncCore.merge(stamped(), SyncCore.parse(theirs), now, theirsWin = true)

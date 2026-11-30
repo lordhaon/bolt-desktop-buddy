@@ -685,6 +685,9 @@ object BotLink {
     /** Blocking. Ask the bot on your own PC for something: a skill's answer, or files to pick from (the PC's asking.py). */
     fun ask(fid: String, text: String) = call(fid, "/ask", JSONObject().put("text", text), 25)
 
+    /** Blocking. Plugins on your PC that are ticked for phones (see Plugins.kt, and the PC's asking.py). */
+    fun plugin(fid: String, req: JSONObject) = call(fid, "/plugin", req, 30)
+
     /** Blocking. What a PC will start for this phone: {ok, routines, shortcuts, apps}. */
     fun pcMenu(fid: String) = call(fid, "/run", JSONObject().put("list", true), 15)
 

@@ -128,6 +128,13 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:label="Routines" />
+        <activity android:name=".PluginsActivity" android:exported="false" android:label="Plugins" />
+        <activity
+            android:name=".PluginActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:label="Plugin" />
         <activity android:name=".SignalsActivity" android:exported="false" android:label="Nearby signals" />
         <activity android:name=".SettingsActivity" android:exported="false" android:label="Settings" />
         <activity

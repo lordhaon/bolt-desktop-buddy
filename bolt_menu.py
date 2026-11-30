@@ -982,7 +982,9 @@ class SkillsPage(Page):
     def set_phone(self, on):
         if self.key():
             self.bot.set_phone_skill(self.key(), on)
-            self.note.setText(f"{self.sk().name} {'works' if on else 'does not work'} from your phone now.")
+            s = self.sk()
+            self.note.setText(f"{s.name} {'works' if on else 'does not work'} from your phone now."
+                              + (" It's under Plugins there (long-press him)." if on and s.mine else ""))
 
     def open_page(self):
         if self.my_page():
@@ -1041,6 +1043,12 @@ class SkillsPage(Page):
         self.reload()
         err = self.bot.skill_mgr.errors.get(name)
         self.note.setText(f"Added {name}, but it didn't load: {err}" if err else f"Added {name}.")
+        s = next((x for x in self.bot.skill_mgr.skills if x.key == name), None)
+        if s and callable(getattr(s.module, "phone_page", None)) and name not in self.bot.phone_skills() \
+                and yes(self, f"{s.name} has a page for your phone. Let your paired phone use it?"):
+            self.bot.set_phone_skill(name, True)
+            self.refresh()
+            self.note.setText(f"Added {name}. It'll be on your phone in a few minutes (long-press him, Plugins).")
 
     def copy_guide(self):
         from PySide6.QtGui import QGuiApplication
@@ -1143,6 +1151,17 @@ class SettingsPage(Page):
             action.toggled.connect(c.setChecked)
             action.changed.connect(lambda a=action, c=c: c.setText(a.text()))
             self.lay.addWidget(c)
+        self.keep = QComboBox()
+        for key, text in (("asks", "when he asks something"), ("always", "after every answer"), ("never", "never")):
+            self.keep.addItem(text, key)
+        self.keep.setCurrentIndex(max(0, self.keep.findData(bot.cfg.get("keep_listening", "asks"))))
+        self.keep.activated.connect(lambda _: self.set_keep("keep_listening", self.keep.currentData()))
+        self.keep_secs = QSpinBox()
+        self.keep_secs.setRange(4, 30)
+        self.keep_secs.setSuffix(" seconds")
+        self.keep_secs.setValue(int(bot.cfg.get("keep_listening_secs", 12) or 12))
+        self.keep_secs.valueChanged.connect(lambda v: self.set_keep("keep_listening_secs", v))
+        self.lay.addLayout(row(label("When you talk to him, keep listening"), self.keep, label("for"), self.keep_secs, None))
         self.lay.addSpacing(6)
         for text, fn, about in (("Customize…", bot.open_customize, "His look, name, voice, personality and theme."),
                                 ("Connections…", bot.open_connections, "Home Assistant and email."),
@@ -1155,6 +1174,10 @@ class SettingsPage(Page):
         self.lay.addStretch(1)
         self.version = label(name="help")
         self.lay.addWidget(self.version)
+
+    def set_keep(self, key, v):
+        self.bot.cfg[key] = v
+        self.bot.skill_mgr.save_config(self.bot.cfg)
 
     def refresh(self):
         from version import VERSION

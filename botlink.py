@@ -197,7 +197,7 @@ class BotLink(QObject):
         self._stop = threading.Event()
         self._pair_busy = False
         self.server = None
-        self.ask_handler = self.fetch_handler = self.run_handler = None      # set by asking.py
+        self.ask_handler = self.fetch_handler = self.run_handler = self.plugin_handler = None      # set by asking.py
 
     # ------------------------------------------------------------ identity / friends
     @property
@@ -475,6 +475,10 @@ class BotLink(QObject):
             if not f.get("share"):
                 return h._reply(403, {"error": "sharing is off"})
             return h._reply(200, raw=self.seal(key, json.dumps(self.run_handler(fid, obj)).encode(), b"/run"))
+        if path == "/plugin" and self.plugin_handler:
+            if not f.get("share"):
+                return h._reply(403, {"error": "sharing is off"})
+            return h._reply(200, raw=self.seal(key, json.dumps(self.plugin_handler(fid, obj)).encode(), b"/plugin"))
         if path == "/fetch" and self.fetch_handler:
             return self._srv_fetch(h, fid, key, obj)
         h._reply(404, {"error": "unknown"})

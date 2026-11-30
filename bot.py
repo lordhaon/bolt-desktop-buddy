@@ -111,6 +111,8 @@ DEFAULT_CONFIG = {
     "burn_secs": 14,           # how long laser burn marks stay on the screen
     "wave_talk_chance": 0.3,   # chance he also says hi out loud when he waves
     "listen": True,            # wake word: "hey <name>" / "okay <name>", then speak
+    "keep_listening": "asks",  # after answering you out loud, listen for your reply: "asks" (he asked something), "always" or "never"
+    "keep_listening_secs": 12,
     "mic_device": "",          # part of the mic's name, "" = Windows default
     "wake_sensitivity": 0.6,   # 0-1, higher = needs a clearer "hey <name>" (fewer false wakes)
     "ha_enabled": False,       # Home Assistant (set up from the menu: Connections…). The token lives in
@@ -1181,6 +1183,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.init_tricks()
         self.init_scare()
         self.pending_reminder = None      # (what, asked at): waiting for you to say when
+        self.talk_turn = None      # you spoke to him: {"t": when, "text": what he's said back, "n": how many in a row}
+        self.following = False     # listening for a reply, without the wake word
         self.listen_phase = None   # "listen" while recording, "think" while transcribing
         self.mic_level = 0.0
         self.listener = listenlib.Listener(self.cfg.get("name", "Bolt"), self.cfg.get("mic_device", ""),
@@ -1191,6 +1195,9 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.listener.level.connect(lambda v: setattr(self, "mic_level", v))
         self.listener.thinking.connect(self.on_listen_thinking)
         self.listener.heard.connect(self._heard)
+        self.follow_n, self.last_spoken = 0, ""
+        self.follow_timer = QTimer(self)
+        self.follow_timer.timeout.connect(self.keep_listening)
         self.chimes = {}
         try:
             cdir = Path(os.environ.get("TEMP", ".")) / "taskbar_bot"
@@ -1350,6 +1357,9 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
 
     def speak(self, text):
         self.voice.say(text)
+        self.last_spoken = text
+        if self.talk_turn:
+            self.talk_turn.update(text=text, at=time.time())
 
     def _typed(self, text):
         self.on_user_message(text)
@@ -2758,7 +2768,37 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
             except Exception:
                 pass
 
+    def keep_listening(self):
+        """He's answered something you said out loud: wait for your reply, if he asked for one (or always, if you like)."""
+        turn = self.talk_turn
+        if not turn:
+            self.follow_timer.stop()
+            return
+        now = time.time()
+        if now - turn["t"] > 120:
+            self.talk_turn = None
+            return
+        if not turn["text"] or self.busy or self.voice.busy or now < self.talk_until + 0.6 or now - turn["at"] < 0.8:
+            return                                         # still thinking or talking
+        self.talk_turn = None
+        mode = self.cfg.get("keep_listening", "asks")
+        waiting = bool(self.skill_mgr.asked.get("") or self.pending_reminder)
+        asked = waiting or listenlib.is_question(turn["text"])
+        alive = self.listener.enabled and self.listener.thread and self.listener.thread.is_alive()
+        if mode == "never" or not (asked or mode == "always") or turn["n"] >= 15 or not alive or self.listen_phase:
+            return
+        try:
+            secs = max(4.0, min(30.0, float(self.cfg.get("keep_listening_secs", 12))))
+        except (TypeError, ValueError):
+            secs = 12.0
+        self.follow_n = turn["n"] + 1
+        self.listener.follow_up(secs)
+
     def on_wake(self, phrase):
+        self.following = phrase == listenlib.FOLLOW
+        self.talk_turn = None
+        if not self.following:
+            self.follow_n = 0
         self.chime("up")
         self.voice_was_state = self.state
         self.listen_phase = "listen"
@@ -2766,21 +2806,40 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         if not self.task_active and not self.dragging and self.state not in ("fall", "catch", "crash", "perch"):
             self.facing = 1 if self.x() + self.width() / 2 < self.area().center().x() else -1
             self.set_state("listen", 10 ** 6)
-        self.say("🎙️ Listening…", 15, voice=False)
+        if self.following and not self.chat.isVisible():
+            self.bubble.show_text(self.bubble_text_for_reply(), 30)
+            self.bubble.place_over(self, self.area())
+        elif not self.following:
+            self.say("🎙️ Listening…", 15, voice=False)
+
+    def bubble_text_for_reply(self):
+        return (self.last_spoken[:160] + "\n" if self.last_spoken else "") + "🎙️ …"
 
     def on_listen_thinking(self):
         self.listen_phase = "think"
         self.mic_level = 0.0
+        if self.following:
+            return
         if not self.chat.isVisible():
             self.bubble.show_text("🎙️ …", 15)
             self.bubble.place_over(self, self.area())
 
     def on_heard(self, text):
-        self.chime("down")
+        following, self.following = self.following, False
+        if text.strip() or not following:
+            self.chime("down")
         self.listen_phase = None
         if self.state == "listen":
             self.set_state("talk" if self.chat.isVisible() else "idle", 90)
         text = text.strip()
+        if following:
+            text = self.listener.without_wake(text)
+            if not text:
+                if not self.chat.isVisible():
+                    self.bubble.hide()
+                return
+            if not (self.skill_mgr.asked.get("") or self.pending_reminder) and listenlib.DONE.fullmatch(text):
+                return self.say(random.choice(["Okay!", "Anytime!", "Okay, I'm here if you need me."]), 3)
         if not text:
             return self.say(random.choice(["Hmm, I didn't catch that.", "Say again?", "I heard nothing. Spooky."]),
                             3, voice=False)
@@ -2792,6 +2851,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         if not self.chat.isVisible():
             self.bubble.show_text(f"🎙️ “{text}”", 4)
             self.bubble.place_over(self, self.area())
+        self.talk_turn = {"t": time.time(), "at": 0.0, "text": "", "n": self.follow_n}
+        self.follow_timer.start(200)
         self.on_user_message(text, voice=True)
 
     def on_reply(self, text):

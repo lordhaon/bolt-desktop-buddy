@@ -77,6 +77,7 @@ class SkillContext:
     def __init__(self, manager, skill, phone=False, auto=False, who="", text=""):
         self._m, self._skill, self.phone, self.auto, self._who = manager, skill, phone, auto, who
         self.text = text         # what was asked
+        self.who = who           # which phone asked ("" = you, here)
         self.bot = manager.bot
         self.data_dir = DATA_DIR
 

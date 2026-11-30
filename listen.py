@@ -7,6 +7,7 @@ turns it into text.
 import json
 import math
 import os
+import re
 import struct
 import threading
 import time
@@ -79,6 +80,20 @@ def make_chime(path, notes, dur=0.11, vol=0.35):
         w.writeframes(b"".join(frames))
 
 
+DONE = re.compile(r"(?:(?:no|nope|okay|ok|great|cool|alright|all right|yeah)[\s,.!]+)*(?:thanks?(?:\s+(?:you|a lot|so much))?|no thanks|that'?s (?:all|it|everything)"
+                  r"|(?:good)?bye(?:[\s-]bye)?|i'?m (?:good|done)|nothing(?:\s+else)?|never ?mind)(?:[\s,.!]+(?:thanks?(?:\s+you)?|bye|bolt))*[\s.!]*", re.I)
+
+
+def is_question(text):
+    """Is he asking you something? (The last sentence that isn't just an emoji or an aside in brackets.)"""
+    t = re.sub(r"\([^)]*\)\s*$", "", text.strip()).strip()
+    t = re.sub(r"[^\w?!.,'’\"”)]+$", "", t).rstrip("\"”’')")
+    return t.endswith("?") or bool(re.search(r"\?[^.!?]{0,60}[.!]?$", t)) or "(yes or no)" in text
+
+
+FOLLOW = "follow-up"         # woke: not the wake phrase, waiting for an answer
+
+
 class Listener(QObject):
     ready = Signal(str)          # "" when ready, else an error message
     woke = Signal(str)           # the wake phrase heard
@@ -94,6 +109,7 @@ class Listener(QObject):
         self.is_busy = is_busy or (lambda: False)
         self.enabled = True
         self._force = False
+        self._follow = 0.0       # how long to wait for an answer to what he just said (0 = not)
         self._grammar_dirty = False
         self._stop = threading.Event()
         self.thread = None
@@ -113,6 +129,15 @@ class Listener(QObject):
     def listen_now(self):
         """Skip the wake word (menu 'Listen now' / push to talk)."""
         self._force = True
+
+    def follow_up(self, secs):
+        """He just said something: listen for your answer for a while, without the wake word. Quiet if there isn't one."""
+        self._follow = float(secs)
+
+    def without_wake(self, text):
+        """What you said, without a "hey Bolt" you didn't need."""
+        pre = "|".join(WAKE_PREFIXES + ("ok",))
+        return re.sub(rf"^\W*(?:{pre})[\s,]+{re.escape(self.name)}\b[\s,.!]*", "", text.strip(), flags=re.I).strip()
 
     def set_name(self, name):
         self.name = name
@@ -187,6 +212,13 @@ class Listener(QObject):
                 chunk = stream.read(CHUNK, exception_on_overflow=False)
                 if self._grammar_dirty:
                     rec = self._make_rec(model)
+                follow, self._follow = self._follow, 0.0
+                if follow and not self._force and self.enabled and not self.is_busy():
+                    self.woke.emit(FOLLOW)
+                    self._record(stream, noise, follow)
+                    rec = self._make_rec(model)
+                    utt = []
+                    continue
                 if self._force:
                     self._force = False
                     self.woke.emit("")
@@ -222,27 +254,45 @@ class Listener(QObject):
             stream.close()
             pa.terminate()
 
-    def _record(self, stream, noise):
-        """Record until you've stopped talking, then transcribe."""
+    def _record(self, stream, noise, follow=0.0):
+        """Record until you've stopped talking, then transcribe. With follow: wait that long for you to start, and shrug off
+        noises that weren't words."""
+        until = time.time() + (follow or 6)
+        while True:
+            frames, started = self._capture(stream, noise, until, bool(follow))
+            if not started:
+                self.thinking.emit()
+                return self.heard.emit("")
+            if not follow:
+                self.thinking.emit()
+            text = self._transcribe(b"".join(frames))
+            if text or not follow or self._stop.is_set() or time.time() > until:
+                if follow:
+                    self.thinking.emit()
+                return self.heard.emit(text)
+
+    def _capture(self, stream, noise, until, follow):
+        """Audio until you've stopped talking, and whether you started before `until`."""
         thresh = max(noise * 2.8, 350.0)
-        frames, started, quiet, t0 = [], False, 0, time.time()
+        frames, started, quiet, t0 = [], False, 0, 0.0
         while not self._stop.is_set():
             chunk = stream.read(CHUNK, exception_on_overflow=False)
             frames.append(chunk)
             lv = rms(chunk)
             self.level.emit(min(1.0, lv / (thresh * 4)))
             if lv > thresh:
-                started, quiet = True, 0
+                if not started:
+                    started, t0 = True, time.time()
+                quiet = 0
             else:
                 quiet += 1
-            el = time.time() - t0
-            if (not started and el > 6) or (started and quiet >= 9) or el > 15:
+            if not started and follow:
+                if not self.enabled or self._force or self.is_busy():      # he's talking again, or you pressed Listen now
+                    return frames, False
+                del frames[:-5]                                          # a bit of what came just before you spoke
+            if (not started and time.time() > until) or (started and (quiet >= 9 or time.time() - t0 > 15)):
                 break
-        self.thinking.emit()
-        if not started:
-            self.heard.emit("")
-            return
-        self.heard.emit(self._transcribe(b"".join(frames)))
+        return frames, started
 
     def _after_name(self, text):
         """'Hey Bolt, what time is it?' -> 'what time is it?'"""

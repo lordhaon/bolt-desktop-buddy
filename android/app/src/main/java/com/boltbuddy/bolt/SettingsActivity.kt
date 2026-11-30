@@ -180,6 +180,7 @@ class SettingsActivity : Activity() {
 
         header("7. Extras")
         col.addView(button("📋  Routines") { startActivity(Intent(this, RoutinesActivity::class.java)) })
+        col.addView(button("🧩  Plugins from your PC") { startActivity(Intent(this, PluginsActivity::class.java)) })
         col.addView(button("📡  Nearby signals (Wi-Fi and Bluetooth)") { startActivity(Intent(this, SignalsActivity::class.java)) })
         val tricks = CheckBox(this).apply { text = "Do a random trick every ~15 minutes"; setTextColor(Color.WHITE); isChecked = Prefs.trickMinutes > 0 }
         tricks.setOnCheckedChangeListener { _, c -> Prefs.trickMinutes = if (c) 15 else 0 }

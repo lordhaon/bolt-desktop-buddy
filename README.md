@@ -227,6 +227,11 @@ The normal Windows pop-up still appears too.
 It works by reading Windows' own notification list (`wpndatabase.db`) read-only, so it needs no extra permissions.
 Notifications from apps whose Windows notifications are turned off won't show up.
 
+## Keeps listening
+When you talk to Bolt and he answers with a question, he keeps listening for 12 seconds so you can just answer, no "hey Bolt" needed. If you say nothing he stops quietly; "thanks" or "that's all" ends it too.
+**Menu…** → **Settings** → *When you talk to him, keep listening*: when he asks something, after every answer, or never, and for how long (4 to 30 seconds). He waits until he's finished talking, so he doesn't hear himself.
+On the phone, the voice chat always listens again after he answers, for about 15 seconds.
+
 ## Skills
 Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-click → **Menu…** → **Skills** to turn them on or off and see examples.
 
@@ -280,7 +285,8 @@ menu's Skills page. The template explains `ctx`: settings, asking the AI, making
 - **Having an AI make one?** **Menu…** → **Skills** → **Copy guide for an AI**, paste it there and say what you want. Then **Add a plugin…** with the `.py` or `.zip` you get back. The guide is [PLUGINS.md](PLUGINS.md).
 - A plugin is a program: it can do anything you can do on your PC, so only add ones you trust. Replacing one keeps the old one next to it as a backup.
 - One that fails is left out and says why on the Skills page. If Bolt ever won't start because of one, it's skipped the next time, and `Bolt.exe --safe` starts without any of them.
-- Plugins run on the PC. Your phone can use one through it if you tick it for phones in **Skills**.
+- **On the phone:** tick a plugin for phones in **Skills** and it comes to your phone by itself within a few minutes (the phone shares this bot and may use its skills). Long-press Bolt → **Plugins**, or say its name. One made with a page for the phone opens right there, like a game board, and some work without the PC. One without is used from the chat.
+  Pages come from your own PC over the encrypted link and are shut in: they can't load anything from the internet, read files or open other apps, and can only talk to their own plugin.
 
 ## Home Assistant
 Right-click Bolt → **Menu…** → Settings → **Connections (Home Assistant, email)…** → *Home Assistant* tab:

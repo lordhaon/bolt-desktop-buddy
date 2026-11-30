@@ -84,6 +84,7 @@ class Voice:
         self.dir = tempfile.mkdtemp(prefix="bolt_tts_")
         self.n = 0
         self.gen = 0
+        self.busy = False                   # has something to say, or is saying it
         threading.Thread(target=self._worker, daemon=True).start()
 
     def update(self, cfg):
@@ -96,6 +97,7 @@ class Voice:
         if interrupt:
             self.stop()
         self.q.put((self.gen, text))
+        self.busy = True
 
     def stop(self):
         self.gen += 1
@@ -115,9 +117,12 @@ class Voice:
         except Exception:
             pass
         while True:
+            if self.q.empty():
+                self.busy = False
             gen, text = self.q.get()
             if gen != self.gen:
                 continue
+            self.busy = True
             try:
                 self.n = (self.n + 1) % 4
                 path = os.path.join(self.dir, f"say{self.n}.wav")

@@ -73,7 +73,7 @@ All optional. A plugin that only uses hooks can leave out `PATTERN` and `run`.
 |---|---|
 | `ctx.settings`, `ctx.save()` | a dict kept for this plugin; call save after changing it |
 | `ctx.data_dir` | a folder for its files (`skills\data`); name them after the plugin |
-| `ctx.text`, `ctx.phone`, `ctx.auto` | what was asked; whether a phone asked; whether nobody did (a routine, a timer, a hook) |
+| `ctx.text`, `ctx.phone`, `ctx.who`, `ctx.auto` | what was asked; whether a phone asked; which one ("" = at the PC); whether nobody did (a routine, a timer, a hook) |
 | `ctx.say(text)` | Bolt says it, any time, from any thread |
 | `ctx.confirm(question, fn)` | return this from `run` to ask first; `fn()` runs on yes and returns what to say. Use it for anything that deletes, sends or can't be undone |
 | `ctx.ask_ai(prompt, system=None)` | one question to the user's AI (slow: not on the window's thread) |
@@ -119,6 +119,38 @@ def test_settings(values, ctx):         # optional: adds a Test button (backgrou
 
 They're a tab in Menu → Settings → **Connections…**, and behind **⚙ Settings…** on the Skills page. Values land in `ctx.settings[key]`. Add `"config": "name"` to keep one at the top of config.json instead (not one of Bolt's own settings). Any text or multiline value is a plain string. Any setting may have `help` (a tooltip).
 
+## On the phone
+
+Plugins run on the PC, but one can have a page on the user's Android phone (a game board, a list, a remote). The phone gets it by itself over the encrypted bot link once the plugin is ticked **for phones** on the Skills page, and shows it under **Plugins** (long-press Bolt). A ticked plugin without a page is listed there too, with its `EXAMPLES` as buttons that ask it in the chat.
+
+**Don't run a web server or open a port for this, and don't hand out links.** Use:
+
+```python
+NEEDS = "2.3.0"
+PHONE_OFFLINE = True                    # optional: the page is any use when the PC can't be reached
+
+def phone_page(ctx):                    # the page: one self-contained HTML string, at most 900 KB
+    return PAGE_HTML
+
+def phone_call(name, data, ctx):        # the page called Bolt.call(name, data): return something JSON can hold
+    if name == "move":
+        return play(data["square"], who=ctx.who)
+```
+
+The page is plain HTML, CSS and JavaScript in one string. It can't load anything (no scripts, fonts, images or fetches from elsewhere; use inline `<script>`, `<style>`, SVG and `data:` images), can't read files, and can't follow links. It gets a `Bolt` object:
+
+| | |
+|---|---|
+| `await Bolt.call(name, data)` | ask `phone_call` on the PC. Rejects with an Error if the PC can't be reached or it raised |
+| `Bolt.say(text)` | Bolt says it on the phone |
+| `Bolt.save(key, value)`, `Bolt.load(key)` | keep something on the phone for this plugin (any JSON, 200 KB in all). `localStorage` doesn't work |
+| `Bolt.online()` | whether the PC was reachable a moment ago |
+| `Bolt.vibrate(ms)` | a short buzz, up to 200 ms |
+| `Bolt.name` | what the user calls their Bolt |
+| `Bolt.close()` | close the page |
+
+Use these CSS variables so it matches the theme: `--bg`, `--deep`, `--field`, `--line`, `--border`, `--accent`, `--text`, `--muted`. Make it work at 360px wide with fingers: big targets, no hover. If it can do its work in JavaScript (a game against the computer), do that and set `PHONE_OFFLINE`, so it plays anywhere; use `Bolt.call` for what needs the PC. `phone_page` is called often, so return the same string each time unless the page really changed (get changing things with `Bolt.call`). It runs on a background thread, and so does `phone_call`; a phone can send anything, so check `data`. `ctx.who` says which phone it is, to keep games apart.
+
 ## Getting along
 
 - Don't hold up the window's thread: no network, files or sleeping in `wanted`, `make_page`, `on_cancel` or `on_unload`.
@@ -126,7 +158,7 @@ They're a tab in Menu → Settings → **Connections…**, and behind **⚙ Sett
 - A reload loads the file again, so keep what matters in files or `ctx.settings`, not module variables. Stop your own threads in `on_unload` (timers stop themselves).
 - Give network calls a timeout, and say something useful when they fail.
 - Errors are caught and shown on the Skills page under the plugin. If Bolt stops while a plugin is loading, it's left out of the next start; `Bolt.exe --safe` starts without any of them.
-- Plugins run on the PC. A paired phone can use one through the PC if it's ticked for phones on the Skills page.
+- A question Bolt asks out loud should end with `?`: he then keeps listening for the answer without "hey Bolt".
 - Don't use names starting with `_` on `ctx` or the bot; they can change.
 
 ## When you're done

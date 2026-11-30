@@ -47,6 +47,7 @@ class AssistActivity : Activity() {
     private var retries = 0
     private var hot = false                      // the recogniser is running
     private var answeredAt = 0L
+    private var replyBy = 0L                     // he's answered: keep the microphone open for a reply until then
     private var saidBefore = 0
     private var front = false
     private var wanted = true                    // start listening as soon as he's on screen
@@ -140,7 +141,7 @@ class AssistActivity : Activity() {
                     val p = silent()
                     if (p != null) quiet(p)                                  // you need time to read it
                     else if (answeredAt == 0L) answeredAt = System.currentTimeMillis()
-                    else if (System.currentTimeMillis() - answeredAt > 400) listen()
+                    else if (System.currentTimeMillis() - answeredAt > 400) { replyBy = System.currentTimeMillis() + REPLY_MS; listen() }
                 } else if (st == St.WORKING) { answeredAt = 0L; status.text = if (chat.busy) "Thinking…" else "Talking… tap the mic to cut in." }
             }
             main.postDelayed(this, 80)
@@ -162,7 +163,7 @@ class AssistActivity : Activity() {
         when {
             st == St.LISTENING -> quiet("Tap the mic to talk.")
             chat.busy -> {}
-            else -> { Voice.stop(); listen() }        // also cuts him off while he's talking
+            else -> { replyBy = 0L; Voice.stop(); listen() }        // also cuts him off while he's talking
         }
     }
 
@@ -184,7 +185,7 @@ class AssistActivity : Activity() {
         r.setRecognitionListener(object : RecognitionListener {
             private fun old() = me != turn
             override fun onReadyForSpeech(p: Bundle?) { if (!old()) status.text = "Listening…" }
-            override fun onBeginningOfSpeech() { if (!old()) retries = 0 }
+            override fun onBeginningOfSpeech() { if (!old()) retries = 0 }        // (a noise counts too, so replyBy stays)
             override fun onRmsChanged(v: Float) { if (!old()) buddy.level = (v / 10f).coerceIn(0f, 1f) }
             override fun onBufferReceived(x: ByteArray?) {}
             override fun onEndOfSpeech() {}
@@ -194,7 +195,7 @@ class AssistActivity : Activity() {
                 if (old()) return
                 hot = false; drop()
                 val t = best(p)
-                if (t == null) quiet(NOTHING) else heard(t)
+                if (t != null) heard(t) else if (!again()) quiet(NOTHING)
             }
             override fun onError(code: Int) { if (!old()) { hot = false; drop(); failed(code) } }
         })
@@ -209,11 +210,20 @@ class AssistActivity : Activity() {
         try { r.startListening(i) } catch (_: Exception) { popup() }
     }
 
+    /** The phone's recogniser gives up after a few quiet seconds. Right after he's answered, listen on. */
+    private fun again(): Boolean {
+        if (System.currentTimeMillis() > replyBy - 1500 || !front || leaving) return false
+        st = St.LISTENING
+        val me = turn
+        main.postDelayed({ if (me == turn && st == St.LISTENING && !leaving) listen() }, 150)
+        return true
+    }
+
     private fun best(p: Bundle?) = p?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.ifEmpty { null }
 
     private fun failed(code: Int) {
         when (code) {
-            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> quiet(NOTHING)
+            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> if (!again()) quiet(NOTHING)
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT ->
                 if (retries++ < 2) {
                     try { rec?.destroy() } catch (_: Exception) {}
@@ -241,6 +251,7 @@ class AssistActivity : Activity() {
     private fun heard(text: String) {
         st = St.WORKING
         answeredAt = 0L
+        replyBy = 0L
         Voice.problem = null
         saidBefore = Voice.said
         mic.text = "🎙  Talk"
@@ -309,6 +320,7 @@ class AssistActivity : Activity() {
 
     companion object {
         private const val REQ_MIC = 9
+        private const val REPLY_MS = 15_000L
         private const val NOTHING = "I didn't hear anything. Tap the mic to try again."
 
         /** Is Bolt the phone's assistant right now? null = the phone can't say. */

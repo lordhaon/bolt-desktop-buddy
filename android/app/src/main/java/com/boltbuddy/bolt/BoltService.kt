@@ -197,6 +197,7 @@ class BoltService : Service() {
     override fun onCreate() {
         super.onCreate()
         Prefs.init(this)
+        Plugins.init(this)
         Voice.init(this)
         instance = this
         channels()

@@ -49,6 +49,7 @@ class MenuActivity : Activity() {
         tricks.chunked(2).forEach { pair(it[0], it.getOrNull(1)) }
         item("👥  Bot friends · send files") { startActivity(Intent(this, FriendsActivity::class.java)) }
         item("📋  Routines") { startActivity(Intent(this, RoutinesActivity::class.java)) }
+        if (Sync.on) item("🧩  Plugins") { startActivity(Intent(this, PluginsActivity::class.java)) }
         item("📡  Nearby signals") { startActivity(Intent(this, SignalsActivity::class.java)) }
         item("⚙  Settings / customize") { startActivity(Intent(this, SettingsActivity::class.java)) }
         if (svc?.floating == true) {

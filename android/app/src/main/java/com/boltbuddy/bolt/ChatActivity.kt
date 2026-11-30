@@ -37,7 +37,7 @@ class ChatActivity : Activity() {
         root.addView(chat.view)
         setContentView(root)
         Theme.dress(root)
-        if (intent?.getBooleanExtra("listen", false) == true) chat.listen()
+        if (b == null) start(intent)
     }
 
     override fun onResume() { super.onResume(); BoltService.instance?.setChatOpen(true) }
@@ -45,7 +45,12 @@ class ChatActivity : Activity() {
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
-        if (i.getBooleanExtra("listen", false)) chat.listen()
+        start(i)
+    }
+
+    private fun start(i: Intent?) {
+        if (i?.getBooleanExtra("listen", false) == true) chat.listen()
+        i?.getStringExtra("type")?.let { chat.type(it) }
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, got: IntArray) {

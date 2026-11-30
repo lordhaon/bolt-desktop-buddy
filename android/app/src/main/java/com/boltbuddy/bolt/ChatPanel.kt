@@ -77,6 +77,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         @Suppress("ClickableViewAccessibility")
         input.setOnTouchListener { _, ev -> if (ev.action == MotionEvent.ACTION_DOWN) onTyping?.invoke(); false }
         view.addView(row)
+        Plugins.init(act)
         FriendsActivity.ensureServiceAsync(act) {}       // warm up bot friends so "tell Sam …" knows who Sam is
         if (log.isEmpty()) note("Hi! Ask me anything, say \"remind me in 10 minutes to stretch\", or \"do a backflip\".")
         refresh()
@@ -129,6 +130,9 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         }
     }
 
+    /** Ask him something, as if you'd typed it. */
+    fun type(text: String) = handle(text, voice = false)
+
     /** Voice chat: something you said. */
     fun hear(text: String) = handle(text, voice = true)
 
@@ -179,6 +183,10 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         Routines.called(text, Routines.all(), Prefs.name)?.let { r ->
             boltSays("📋 Okay, ${r.name}.")
             return Routines.run(act, r, "")
+        }
+        Plugins.called(text, Plugins.all())?.let { p ->
+            boltSays("${p.icon} Here's ${p.name}.")
+            return act.startActivity(Intent(act, PluginActivity::class.java).putExtra("key", p.key))
         }
         if (Parse.signals(text)) {
             boltSays("📡 Here's what's around.")

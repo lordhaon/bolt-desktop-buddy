@@ -5,11 +5,15 @@ Both are off until you tick them for a device in the friends list, and only a de
   POST /fetch  sealed {token}  -> the file, in sealed frames like an upload
   POST /run    sealed {list}   -> {ok, routines, shortcuts, apps, scripts}: the names of what it may start here
                sealed {id, name, why, do: [{k: routine | shortcut | app | script, n: name}]} -> {ok, missing?}
+  POST /plugin sealed {op: list}       -> {ok, items: [{key, name, icon, about, examples, hash, offline}]}: your plugins ticked for phones
+               sealed {op: page, key}  -> {ok, html, hash}: its page for the phone (phone_page in PLUGINS.md)
+               sealed {op: call, key, name, data} -> {ok, result}: that page asking the plugin for something
 Starting things has its own tick. Only names that already exist on this PC can be started: a phone can't send commands or make new ones.
 Scripts need a tick of their own as well, one by one (Menu, Scripts).
 A file can only be fetched with a token from a search result, by the device that asked, within 10 minutes, unchanged.
 It can find and hand over, nothing else. What was handed over is listed in file_requests.json.
 """
+import hashlib
 import json
 import os
 import secrets
@@ -24,6 +28,7 @@ SAFE_SKILLS = ["calculator", "calendar", "clock", "focus", "fun", "habits", "lis
 TOKEN_SECS = 600
 LOG_KEEP = 200
 MAX_DO = 15
+MAX_PAGE = 900 << 10
 
 
 class AskingMixin:
@@ -33,6 +38,7 @@ class AskingMixin:
         self._run_lock, self._run_seen = threading.Lock(), {}
         link.ask_handler = self.answer_ask
         link.run_handler = self.answer_run
+        link.plugin_handler = self.answer_plugin
         link.fetch_handler = self.file_for
         link.fetched.connect(self.on_fetched)
 
@@ -95,6 +101,57 @@ class AskingMixin:
                 self.skill_mgr.did(sk, text, r, "phone")
                 return {"handled": True, "say": str(r)[:1500]}
         return {"handled": False}
+
+    def _phone_page(self, sk, fid):
+        """A plugin's page for the phone: (html, its hash), or ("", "")."""
+        from skills import SkillContext
+        fn = getattr(sk.module, "phone_page", None)
+        if not callable(fn):
+            return "", ""
+        try:
+            html = fn(SkillContext(self.skill_mgr, sk, phone=True, who=fid))
+            if not isinstance(html, str) or len(html.encode("utf-8")) > MAX_PAGE:
+                raise ValueError("phone_page should return HTML of at most 900 KB")
+        except Exception as e:
+            self.skill_mgr.plugins.broke(sk.key, f"phone_page failed: {type(e).__name__}: {e}")
+            return "", ""
+        return html, hashlib.sha256(html.encode("utf-8")).hexdigest()[:16]
+
+    def answer_plugin(self, fid, obj):
+        """Your plugins on your phone. Only ones you ticked for phones."""
+        if not self._may(fid, "skills"):
+            return {"ok": False, "error": "off"}
+        allowed = set(self.phone_skills())
+        mine = {s.key: s for s in self.skill_mgr.skills if s.mine and s.key in allowed and self.skill_mgr.enabled(s)}
+        op = obj.get("op")
+        if op == "list":
+            items = []
+            for key, s in list(mine.items())[:40]:
+                html, h = self._phone_page(s, fid)
+                items.append({"key": key, "name": str(getattr(s.module, "PAGE", "") or s.name)[:40], "icon": str(getattr(s.module, "ICON", "🧩"))[:4],
+                              "about": str(s.description)[:300], "examples": [str(e)[:120] for e in s.examples[:8]], "hash": h,
+                              "offline": bool(getattr(s.module, "PHONE_OFFLINE", False))})
+            return {"ok": True, "items": items}
+        s = mine.get(str(obj.get("key")))
+        if not s:
+            return {"ok": False, "error": "That plugin is off for phones."}
+        if op == "page":
+            html, h = self._phone_page(s, fid)
+            return {"ok": True, "html": html, "hash": h} if html else {"ok": False, "error": "It has no page for the phone."}
+        if op == "call":
+            from skills import SkillContext
+            fn = getattr(s.module, "phone_call", None)
+            if not callable(fn):
+                return {"ok": False, "error": "It doesn't answer its page."}
+            try:
+                r = fn(str(obj.get("name"))[:60], obj.get("data"), SkillContext(self.skill_mgr, s, phone=True, who=fid))
+                if len(json.dumps(r)) > MAX_PAGE:
+                    raise ValueError("that's too much to send")
+                return {"ok": True, "result": r}
+            except Exception as e:
+                self.skill_mgr.plugins.broke(s.key, f"phone_call failed: {type(e).__name__}: {e}")
+                return {"ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
+        return {"ok": False, "error": "unknown"}
 
     def _mine(self, key):
         """One of my skills, if it's on: (its module, a context for it)."""
