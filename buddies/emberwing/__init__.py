@@ -21,7 +21,7 @@ KIND = "emberwing"
 LABEL = "Emberwing"
 NAME = "Emberwing (dragon buddy)"
 DESCRIPTION = "An original fire dragon buddy with a Dragonfire theme and fire powers. Drawn with pixelfx."
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 AUTHOR = "Custom buddy"
 NEEDS = "2.5.0"
 PRIORITY = 85
@@ -57,8 +57,10 @@ POWERS = {   # his effect (effects/<name>.png) -> (what you say, how long a loop
 PATTERN = re.compile(r"^(?:(?:hey )?(?:emberwing,? )?(?:can you |please |do (?:a |the |your )?|use (?:your )?)?)?(?:"
                      + "|".join(f"(?P<{k}>{v[0]})" for k, v in POWERS.items())
                      + r"|(?P<list>(?:what are )?(?:your |his )?(?:dragon |fire )?powers|what can you do,? dragon))[.!?]*$", re.I)
-# when he's your buddy, some of Bolt's own effects get a fiery version
-FIERY = {"zap": "blaze", "poof": "portal", "sparkle": "ring"}
+# when he's your buddy, Bolt's own effects play as fire instead (effects/, baked by src/bake.mjs): a blaze for an alert's
+# zap, a fire portal for a new look, a ring of fire for a ticked reminder, and fire-coloured versions of the rest
+FIERY = {"zap": "blaze", "poof": "portal", "sparkle": "ring", "confetti": "confetti", "hearts": "hearts", "sleep": "sleep",
+         "alert": "alert", "dizzy": "dizzy", "halo": "halo"}
 
 _state = {}
 

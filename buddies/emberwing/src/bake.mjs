@@ -52,15 +52,25 @@ writeFileSync(join(ROOT, "art", "art.json"), JSON.stringify(art, null, 1));
 // ---------------------------------------------------------------- his powers, from pixelfx's effects
 // where: "feet" | "middle" | "head", or cell: [x, y] on his grid (he faces right); flip: turn round when he faces left;
 // move: [x, y] effect pixels a second (it travels); cycles: how many rounds of a looping effect to keep.
+// red-hot: deeper than pixelfx's fire ramp, so the !, halo and the like don't look like Bolt's gold ones
+const RED_HOT = ["#1f0606", "#4a0c0a", "#8a160e", "#c42a12", "#ee4a16", "#ff7424", "#ffa848", "#ffd890"];
 const POWERS = {
   breath: { id: "fire/fire-breath", cell: [16.5, 9], flip: true, cycles: 1 },
   fireball: { id: "fire/fireball", cell: [17, 8], flip: true, cycles: 1, move: [150, 0] },
   ring: { id: "fire/fire-ring", where: "feet" },
   tornado: { id: "fire/fire-tornado", where: "feet", cycles: 1 },
   meteor: { id: "fire/meteor", cell: [30, 21.5], flip: true },
-  blaze: { id: "status/burning", where: "feet", cycles: 2 },
+  blaze: { id: "fire/spirit-flame", where: "feet", cycles: 1, options: { palette: PAL.fire } },
   pillar: { id: "fire/flame-pillar", where: "feet", cycles: 1 },
   portal: { id: "arcane/portal", where: "feet", cycles: 1, options: { palette: PAL.fire } },
+  // Bolt's own effects, recoloured to fire: the plugin plays these instead of his defaults while he's your buddy
+  confetti: { id: "ui/confetti", where: "feet", options: { palette: ["#8c1d1c", "#cc3a1a", "#f2701f", "#ffae35", "#ffe27a", "#fff8d6", "#ff5a2a"] } },
+  hearts: { id: "status/charmed", where: "head", options: { palette: ["#4a1118", "#8c1d1c", "#cc3a1a", "#f2701f", "#ffae35", "#ffe27a", "#fff8d6"] } },
+  sleep: { id: "status/sleep", where: "head", options: { palette: ["#2a0e08", "#5a1a0c", "#a8341a", "#f2701f", "#ffcf7a", "#fff4dc"] } },
+  alert: { id: "ui/exclamation", where: "head", options: { palette: RED_HOT } },
+  dizzy: { id: "status/confused", where: "head", options: { palette: ["#2a0e08", "#6a1a10", "#cc3a1a", "#f2701f", "#ffcf7a", "#fff4dc"],
+                                                         marks: ["#2a1608", "#b0401a", "#ffb347", "#fff0c0"] } },
+  halo: { id: "holy/halo", where: "head", options: { palette: RED_HOT } },
 };
 mkdirSync(join(ROOT, "effects"), { recursive: true });
 const index = {};

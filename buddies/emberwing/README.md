@@ -8,7 +8,8 @@ An original fire dragon buddy for Bolt (2.5.0 or newer), as a plugin. It include
   fiery portals. "Match buddy" picks it while he's your buddy, or you can choose it in Customize.
 - **Fire powers.** Say *breathe fire*, *fireball*, *fire ring*, *fire tornado*, *meteor*, *power up*, *flame pillar* or
   *fire portal*, or ask "what are your powers?". He shows off now and then by himself, too; turn that off in Menu → Skills →
-  Emberwing. While he's your buddy, Bolt's zap, poof and sparkle become a blaze, a fire portal and a ring of fire.
+  Emberwing. While he's your buddy, all of Bolt's effects turn to fire: an ember **!** for reminders, flame hearts, smouldering Zs, fire
+  confetti when he levels up, a blaze for alerts, a fire portal for a new look and a ring of fire when you tick something off.
 
 ## Install
 

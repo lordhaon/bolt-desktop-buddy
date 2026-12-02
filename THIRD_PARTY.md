@@ -32,9 +32,10 @@ The **Emberwing** plugin ([`buddies/emberwing`](buddies/emberwing)) is an origin
 | `ring` | `fire/fire-ring` |
 | `tornado` | `fire/fire-tornado` |
 | `meteor` | `fire/meteor` |
-| `blaze` | `status/burning` |
+| `blaze` | `fire/spirit-flame` |
 | `pillar` | `fire/flame-pillar` |
 | `portal` | `arcane/portal` (in pixelfx's fire palette) |
+| `alert`, `hearts`, `sleep`, `confetti`, `dizzy`, `halo` | Bolt's own (above), recoloured to fire: he plays these instead while he's your buddy |
 
 pixelfx is under the MIT License (full text in [`effects/LICENSE-pixelfx.txt`](effects/LICENSE-pixelfx.txt)):
 
