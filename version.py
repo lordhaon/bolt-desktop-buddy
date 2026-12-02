@@ -1,2 +1,2 @@
-VERSION = "2.3.1"
+VERSION = "2.4.0"
 REPO = "lordhaon/bolt-desktop-buddy"      # where updates come from (GitHub releases)

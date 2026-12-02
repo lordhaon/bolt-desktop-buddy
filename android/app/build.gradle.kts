@@ -7,6 +7,14 @@ plugins {
 val boltVersion = Regex("VERSION = \"([0-9.]+)\"").find(rootProject.file("../version.py").readText())!!.groupValues[1]
 val (vMajor, vMinor, vPatch) = boltVersion.split(".").map { it.toInt() }
 
+// the pixel effects (pixelfx, MIT: THIRD_PARTY.md) live with the PC's files; the app gets a copy in assets/effects
+val fxAssets = layout.buildDirectory.dir("fxassets")
+val copyEffects by tasks.registering(Sync::class) {
+    from(rootProject.file("../effects")) { include("*.png", "effects.json", "LICENSE-pixelfx.txt") }
+    into(fxAssets.map { it.dir("effects") })
+}
+tasks.named("preBuild") { dependsOn(copyEffects) }
+
 android {
     namespace = "com.boltbuddy.bolt"
     compileSdk = 35
@@ -25,6 +33,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+    sourceSets["main"].assets.srcDir(fxAssets)
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

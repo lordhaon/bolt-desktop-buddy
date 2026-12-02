@@ -159,7 +159,7 @@ object Plugins {
             "window.__bolt=function(i,ok,s){var p=w[i];delete w[i];if(!p)return;if(ok){var v=null;try{v=JSON.parse(s)}catch(e){}p[0](v)}else p[1](new Error(s))};" +
             "window.Bolt={name:${js(bot)},call:function(a,b){return new Promise(function(y,x){var i=++k;w[i]=[y,x];n.call(i,String(a),JSON.stringify(b===undefined?null:b))})}," +
             "say:function(t){n.say(String(t))},save:function(a,v){d[a]=v;return n.save(JSON.stringify(d))},load:function(a){return a in d?d[a]:null}," +
-            "online:function(){return n.online()},vibrate:function(m){n.vibrate(+m||20)},close:function(){n.close()}}})();</script>"
+            "online:function(){return n.online()},effect:function(e,s){n.effect(String(e),+s||0)},vibrate:function(m){n.vibrate(+m||20)},close:function(){n.close()}}})();</script>"
         val at = (Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE).find(html) ?: Regex("<!doctype[^>]*>(?:\\s*<html[^>]*>)?", RegexOption.IGNORE_CASE).find(html))?.range?.last
             ?: return "<!doctype html>$head$html"
         return html.substring(0, at + 1) + head + html.substring(at + 1)

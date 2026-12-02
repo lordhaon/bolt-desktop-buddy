@@ -103,6 +103,10 @@ class BoltService : Service() {
     private lateinit var wm: WindowManager
     private var botView: BotView? = null
     private var botLp: WindowManager.LayoutParams? = null
+    private var fxView: View? = null                      // floating: the see-through window effects play in
+    private var fxLp: WindowManager.LayoutParams? = null
+    private var fxAt = android.graphics.RectF()
+    val effects = LinkedHashMap<String, Fx.Playing>()
     private lateinit var bubble: TextView
     private var bubbleLp: WindowManager.LayoutParams? = null
     /** true: Bolt floats over other apps. false: he only appears on the app's stage. */
@@ -235,6 +239,7 @@ class BoltService : Service() {
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         stage?.let { detachStage(it) }
         if (floating) for (v in listOfNotNull(botView, bubble, card)) try { wm.removeView(v) } catch (_: Exception) {}
+        effects.clear(); fxTick()
         Voice.stop()
         super.onDestroy()
     }
@@ -362,6 +367,7 @@ class BoltService : Service() {
             measureScreen(); fy = groundY()
         }
         stage?.invalidate()
+        effect("poof")
         Voice.applySettings()
     }
 
@@ -611,7 +617,47 @@ class BoltService : Service() {
         updateParticles()
         if (bubble.visibility == View.VISIBLE && System.currentTimeMillis() > bubbleHideAt) hideBubble()
         moveBot()
+        fxTick()
         botView?.invalidate()
+    }
+
+    // ------------------------------------------------------------ pixel effects (Fx.kt)
+    /** Play one over him: confetti, poof, zap, hearts, sleep, alert, sparkle, dizzy, halo. Loops go on for secs. */
+    fun effect(name: String, secs: Double? = null): Boolean {
+        if (!Prefs.effects || !visible()) return false
+        val p = Fx.start(this, name, secs) ?: return false
+        effects.remove(name); effects[name] = p
+        fxTick()
+        return true
+    }
+
+    private fun fxBox(p: Fx.Playing) = Fx.box(p, fx + winW / 2f, fy, s, Robot.PAD_TOP, Robot.GRID_H)
+
+    private fun fxTick() {
+        val now = System.currentTimeMillis()
+        effects.entries.removeAll { it.value.frame(now) == null }
+        if (!floating || effects.isEmpty()) {
+            fxView?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+            fxView = null; fxLp = null
+            return
+        }
+        val u = android.graphics.RectF()
+        for (p in effects.values) fxBox(p).let { u.union(it[0], it[1], it[2], it[3]) }
+        fxAt = u
+        val lp = fxLp ?: overlayParams(1, 1, touchable = false).apply { alpha = 0.8f }    // ≤ 0.8: touches go through it
+        val v = fxView ?: object : View(this) { override fun onDraw(cv: Canvas) { cv.translate(-fxAt.left, -fxAt.top); drawEffects(cv) } }
+        val nx = u.left.toInt(); val ny = u.top.toInt(); val nw = u.width().toInt() + 1; val nh = u.height().toInt() + 1
+        try {
+            if (fxView == null) { lp.x = nx; lp.y = ny; lp.width = nw; lp.height = nh; wm.addView(v, lp); fxView = v; fxLp = lp }
+            else if (lp.x != nx || lp.y != ny || lp.width != nw || lp.height != nh) { lp.x = nx; lp.y = ny; lp.width = nw; lp.height = nh; wm.updateViewLayout(v, lp) }
+        } catch (_: Exception) { effects.clear(); fxView = null; fxLp = null; return }
+        v.invalidate()
+    }
+
+    /** Effects in his coordinates (the stage's, or the screen's when floating). */
+    fun drawEffects(cv: Canvas) {
+        val now = System.currentTimeMillis()
+        for (p in effects.values) Fx.draw(this, cv, p, p.frame(now) ?: continue, fxBox(p))
     }
 
     private fun moveBot() {
@@ -694,7 +740,7 @@ class BoltService : Service() {
 
     fun levelUp(level: Int) {
         if (!visible()) return
-        spawn("sparks", 14); spawn("heart", 4)
+        spawn("sparks", 14); spawn("heart", 4); effect("confetti")
         say("Level $level! I got ${10 * level} coins!", 5)
         if (state in listOf("idle", "walk", "sit", "patted")) setState("wave", 70)
     }
@@ -706,7 +752,7 @@ class BoltService : Service() {
         if (state == "eat") return
         if (Pet.napping) { Pet.edit { napping = false }; setState("idle", 40); return say(listOf("Mmh? Five more minutes…", "I'm up, I'm up!").random(), 3) }
         spawn("heart", 2)
-        if (!busyNow()) setState("patted", 45)
+        if (!busyNow()) { setState("patted", 45); effect("hearts", 2.5) }
         val now = System.currentTimeMillis()
         if (now - lastPat < 4000) return                // lots of pats are lovely, but they only count now and then
         lastPat = now
@@ -742,7 +788,7 @@ class BoltService : Service() {
         if (!was && busyNow()) return say("Hang on, I'm busy!", 2)
         Pet.edit { napping = !was }
         if (was) { if (state == "nap") setState("idle", 60); say("Good morning!", 2) }
-        else { if (stage != null) setState("nap"); say("Goodnight… zzz", 2) }
+        else { if (stage != null) setState("nap"); effect("sleep", 10.0); say("Goodnight… zzz", 2) }
     }
 
     /** A tap on the stage that isn't on him: pick up a coin, or call him over. */
@@ -1045,6 +1091,7 @@ class BoltService : Service() {
         if (!floating) lastItems = lastItems + items.map { it.first }
         notifyReminder((if (floating) items.map { it.first } else lastItems).joinToString("\n"))
         Voice.say("Reminder! " + items.joinToString(". ") { it.first })
+        effect("alert")
         if (!floating) {                       // in-app: the notification is the reminder; Bolt waves if the app is open
             if (stage != null && state !in listOf("drag", "fall", "catch")) {
                 abortAll(); alertTicks = 150; setState("alert")
@@ -1144,6 +1191,7 @@ class BoltService : Service() {
             val list = Prefs.reminders(); items.forEach { list.add(Reminder(due, it)) }; Prefs.saveReminders(list)
         }
         updateStatus()
+        if (!snooze) effect("sparkle")
         val line = if (snooze) "Okay, I'll bug you again in ${Prefs.snoozeMinutes} minutes." else
             listOf("Nice work!", "Checked off! Proud of you.", "Mission accomplished!").random()
         if (floating || stage != null) say(line, 4)
@@ -1458,6 +1506,7 @@ class StageView(ctx: Context) : android.widget.FrameLayout(ctx) {
         svc.drawLetter(cv)
         cv.save(); cv.translate(svc.fx, svc.fy); svc.drawBot(cv); cv.restore()
         svc.drawItems(cv)
+        svc.drawEffects(cv)
     }
 }
 

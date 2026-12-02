@@ -129,6 +129,14 @@ class SkillContext:
         if callable(fn):
             self.on_ui(lambda: fn("event", name=ev, why=why))
 
+    def effect(self, name, secs=None):
+        """Play a pixel effect over him: confetti, poof, zap, hearts, sleep, alert, sparkle, dizzy or halo (fx.py).
+        Loops (hearts, sleep, dizzy, halo) go on for secs. Safe from any thread. Off if he's hidden or effects are off."""
+        import fx
+        if name not in fx.names():
+            raise ValueError(f"ctx.effect: no effect called {name!r} (there's {', '.join(fx.names())})")
+        self.on_ui(lambda: self.bot.effect(name, secs))
+
     def after(self, secs, fn):
         self._m.plugins.every(self._skill.key, secs, fn, once=True)
 

@@ -65,6 +65,7 @@ import scout as scoutlib
 import robots as robotlib
 from kinds import is_robot
 import themes
+import fx as fxlib
 
 from paths import APP_DIR, DATA_DIR, launch_command
 import subprocess
@@ -145,6 +146,7 @@ DEFAULT_CONFIG = {
     "conversation_model": "qwen2.5:7b",  # Ollama model for starters (funnier); "" = same as chat
     "max_history": 20,
     "muted": False,
+    "effects": True,           # pixel effects over him (confetti, sparkles, hearts...): fx.py, from pixelfx
     # talking out loud
     "voice_on": True,
     "voice_engine": "sapi",    # "sapi" = built-in Windows voices, "piper" = Piper neural TTS
@@ -542,6 +544,7 @@ FLAME_Y = QColor("#ffe066")
 BOLT_GRAY = QColor("#aab4c3")
 BOLT_DARK = QColor("#6b7585")
 GRID_W, GRID_H = 18, 22
+KIND_WORDS = re.compile(r"\b(?:thanks?|thank you|thx|love (?:you|ya)|good (?:bot|boy|girl|job)|you'?re (?:the best|awesome|amazing|so cute))\b", re.I)
 PAD_X, PAD_TOP, PAD_BOT = 4, 7, 5   # empty grid cells around the robot for squash, stars, sparks, flames
 
 # Customizable look. Pick a buddy: the robot (head/body/legs/antenna parts) or an animal from animals.py.
@@ -1127,6 +1130,9 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.setFixedSize((GRID_W + 2 * PAD_X) * self.scale, (GRID_H + PAD_TOP + PAD_BOT) * self.scale)
         self.talk_until = 0.0
         self.look = full_look(self.cfg.get("look"))
+        self.effects = fxlib.Effects({"head": lambda: self.spot(PAD_TOP), "middle": lambda: self.spot(PAD_TOP + GRID_H / 2),
+                                      "feet": lambda: self.spot(PAD_TOP + GRID_H)},
+                                     lambda: fxlib.pixel(self.scale, GRID_H), lambda: bool(self.cfg.get("effects", True)))
         self.customizer = None
         self.voice = voicelib.Voice(self.cfg, on_start=lambda d: setattr(self, "talk_until", time.time() + d))
         self.setCursor(Qt.PointingHandCursor)
@@ -1392,6 +1398,20 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
             self.chat.add(self.cfg["name"], text)
         self.say(text, secs)
 
+    def spot(self, row):
+        """Where on the screen the middle of this row of his grid is (None while he's hidden): for effects."""
+        if not self.isVisible():
+            return None
+        return self.mapToGlobal(QPoint(self.width() // 2, int(row * self.scale)))
+
+    def effect(self, name, secs=None):
+        """Play a pixel effect over him (fx.py): confetti, poof, zap, hearts, sleep, alert, sparkle, dizzy, halo."""
+        try:
+            return self.effects.play(name, secs)
+        except Exception as e:
+            print("effect:", name, e)
+            return False
+
     def ding(self):
         if self.cfg.get("muted") or not winsound:
             return
@@ -1407,6 +1427,9 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         if self.quiet:
             return self.set_state("sit", 400)
         r = random.random()
+        if r < 0.3 and idle_seconds() > 600 and not self.task_active:     # nobody's been here for a while: a nap
+            self.effect("sleep", 13)
+            return self.set_state("sit", 400)
         if r < 0.5:
             self.facing = random.choice((-1, 1))
             self.set_state("walk", random.randint(60, 260))
@@ -2483,7 +2506,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.chat.title.setText(self.chat_title())
         self.apply_theme()
         self.update()
-        self.spawn("sparks", 10)
+        self.effect("poof")
         self.set_state("wave", 45)
         if self.cfg["name"] != old_name:
             self.say(f"New name, new me! Call me {self.cfg['name']}.", 5)
@@ -2662,6 +2685,8 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
             return self.command(text)
         if not (skip_ha or skip_skills):
             self.earn_xp("chat")
+            if KIND_WORDS.search(text):
+                self.effect("hearts", 4)
             self.asked_by = "voice" if voice else "chat"
             self.skill_mgr.plugins.tell("on_message", text, self.asked_by)
         if not (skip_ha or skip_skills) and self.skill_mgr.try_handle(text, voice, first=True):
@@ -3032,6 +3057,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
     # ---------------------------------------------------------------- alerts
     def alert(self, text, secs=20):
         self.ding()
+        self.effect("zap")
         self.speak(text)
         if not self.task_active and self.state not in ("drag", "fall", "crash"):
             self.set_state("alert")
@@ -3368,6 +3394,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
             box.add(text, note)
         self._last_box_items = list(box.items)
         self.ding()
+        self.effect("alert")
         self.speak("Reminder! " + ". ".join(t for t, _ in items))
         if already_up:
             return
@@ -3427,6 +3454,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
 
     def on_reminder_done(self):
         self.earn_xp("reminder")
+        self.effect("sparkle")
         self.leave_perch(random.choice(["Nice work!", "Checked off! Proud of you.", "Another one bites the dust.",
                                         "Mission accomplished!"]))
 

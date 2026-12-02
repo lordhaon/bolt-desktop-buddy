@@ -49,6 +49,8 @@ object Prefs {
     var catchChance: Float get() = sp.getFloat("catch_chance", 0.5f); set(v) = put("catch_chance", v)
     var snoozeMinutes: Int get() = sp.getInt("snooze_minutes", 10); set(v) = put("snooze_minutes", v)
     var trickMinutes: Int get() = sp.getInt("trick_minutes", 15); set(v) = put("trick_minutes", v)
+    /** Pixel effects over him (Fx.kt). */
+    var effects: Boolean get() = sp.getBoolean("effects", true); set(v) = put("effects", v)
     var size: Float get() = sp.getFloat("size", 3.2f); set(v) = put("size", v)     // dp per pixel-art cell
     var running: Boolean get() = sp.getBoolean("running", false); set(v) = put("running", v)
     /** false (default): Bolt lives inside the app. true: he also floats over other apps. */

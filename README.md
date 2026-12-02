@@ -114,6 +114,15 @@ waves and flies. You can change:
 - **Scout:** a curious explorer bot with one big lens, a dish ear, a backpack and bird legs, in four colors. He peeks in for a closer look, taps his toes when he's happy, and perks his ear up when he's listening. He counts as a robot: lasers, jets, the tech theme and the robot voice. Friends on versions without the Scout see a regular robot. (Drawn in `scout.py`; `kinds.py` lists which buddies are robots.)
 - **More robots:** Kettle (a teapot that puffs steam), Gyro (balances on one big wheel), Orbit (a floating orb with a ring and a tiny moon), Crab (stalk eyes and snapping pincers) and Tele (a walking retro TV). Each comes in four colors with its own greetings and personality, and all count as robots. Friends on older versions see a regular robot. (Drawn in `robots.py`.)
 
+**Pixel effects:** confetti when he levels up, a bouncing **!** for reminders, sparkles when you tick one off, a lightning zap
+for alerts, a poof when he gets a new look, hearts when you're nice to him and floating Zs when he naps while you're away. Turn
+them off in Menu → Settings (or on the phone: Settings → Extras). Plugins can play them too (`ctx.effect`, PLUGINS.md). They
+come from [pixelfx](https://github.com/patch-gg/pixelfx) by Patch and Hugo Duprez (MIT): see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+**More buddies as plugins:** [`buddies/`](buddies/) has Cinder (a lava newt), Nimbus (a floating cloud whale) and Wisp (a
+lantern ghost). Add one in Menu → Skills → Add a plugin, then pick it in Customize. Each one is a single file you can copy and
+redraw: `ROWS` is the picture, one letter per cell, and `PALETTES` are its colours.
+
 Your choices are saved in `config.json` under `look` (for example `{"animal": "axolotl", "color": "pink"}`). An older look with no `animal` stays a robot.
 
 Friends see your buddy too. A friend's axolotl comes through the portal as an axolotl.
@@ -442,5 +451,6 @@ JSON body: `{"text": "...", "ai": true}`.
 | `ai_ouch_chance` | chance (0–1) the AI writes its reaction to a drop instead of a canned line |
 | `chatter_minutes` | random remarks every ~N minutes, `0` turns them off |
 | `scale`, `walk_speed` | size and speed of the robot |
+| `effects` | pixel effects over him (`true`), from pixelfx: see THIRD_PARTY.md |
 
 After you edit the file, choose **Reload config** from the menu.

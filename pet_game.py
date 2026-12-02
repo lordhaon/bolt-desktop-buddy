@@ -130,6 +130,7 @@ class PetMixin:
     def _celebrate(self, level, text=""):
         self._pet_level = level
         self.spawn("sparks", 14)
+        self.effect("confetti")
         if not self.task_active and self.state in ("idle", "walk", "sit"):
             self.set_state("wave", 70)
         self.say(text or f"Level {level}! I got {10 * level} coins!", 5)

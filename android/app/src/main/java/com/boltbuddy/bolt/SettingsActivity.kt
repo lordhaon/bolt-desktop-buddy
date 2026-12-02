@@ -185,6 +185,10 @@ class SettingsActivity : Activity() {
         val tricks = CheckBox(this).apply { text = "Do a random trick every ~15 minutes"; setTextColor(Color.WHITE); isChecked = Prefs.trickMinutes > 0 }
         tricks.setOnCheckedChangeListener { _, c -> Prefs.trickMinutes = if (c) 15 else 0 }
         col.addView(tricks)
+        val fxBox = CheckBox(this).apply { text = "Pixel effects (confetti, sparkles, hearts…)"; setTextColor(Color.WHITE); isChecked = Prefs.effects }
+        fxBox.setOnCheckedChangeListener { _, c -> Prefs.effects = c; if (c) BoltService.instance?.effect("sparkle") }
+        col.addView(fxBox)
+        col.addView(TextView(this).apply { text = Fx.CREDIT; textSize = 11f; setTextColor(Theme.muted) })
 
         val here = CheckBox(this).apply { text = "Use my location for the weather"; setTextColor(Color.WHITE); isChecked = Prefs.weatherHere && Weather.mayLocate(this@SettingsActivity) }
         here.setOnCheckedChangeListener { _, c ->

@@ -112,6 +112,9 @@ class PluginActivity : Activity() {
         fun close() { runOnUiThread { finish() } }
 
         @JavascriptInterface
+        fun effect(name: String, secs: Double) { runOnUiThread { if (!isFinishing) BoltService.instance?.effect(name.take(20), if (secs > 0) secs.coerceAtMost(60.0) else null) } }
+
+        @JavascriptInterface
         fun vibrate(ms: Int) {
             @Suppress("DEPRECATION") val v = getSystemService(VIBRATOR_SERVICE) as Vibrator
             try { v.vibrate(VibrationEffect.createOneShot(ms.coerceIn(1, 200).toLong(), VibrationEffect.DEFAULT_AMPLITUDE)) } catch (_: Exception) {}

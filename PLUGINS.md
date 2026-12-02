@@ -86,6 +86,7 @@ All optional. A plugin that only uses hooks can leave out `PATTERN` and `run`.
 | `ctx.on_ui(fn)`, `ctx.call_ui(fn)` | run something on the window's thread (call_ui waits and returns its result). Anything that touches Qt or `ctx.bot`'s windows needs this |
 | `ctx.bot` | Bolt himself. His methods can change between versions, so use the things above where they do the job |
 | `ctx.wrap(name, fn, target=None)` | change what one of Bolt's methods does, from `on_load` |
+| `ctx.effect(name, secs=None)` | play a pixel effect over him: `confetti`, `poof`, `zap`, `hearts`, `sleep`, `alert`, `sparkle`, `dizzy` or `halo`. The looping ones (hearts, sleep, dizzy, halo) go on for `secs`. Nothing shows if he's hidden or effects are turned off. Any thread. (From [pixelfx](https://github.com/patch-gg/pixelfx), MIT: THIRD_PARTY.md) |
 | `ctx.fire(name, text="")` | something happened (like `"dm"`): routines set to start on `"<plugin>:<name>"` start. `name` is letters, numbers and `_`; `text` is a short note shown with it (never run as a step). Any thread. Check `getattr(ctx, "fire", None)` to work on older Bolts |
 
 ### Routine actions
@@ -168,6 +169,7 @@ The page is plain HTML, CSS and JavaScript in one string. It can't load anything
 | `Bolt.save(key, value)`, `Bolt.load(key)` | keep something on the phone for this plugin (any JSON, 200 KB in all). `localStorage` doesn't work |
 | `Bolt.online()` | whether the PC was reachable a moment ago |
 | `Bolt.vibrate(ms)` | a short buzz, up to 200 ms |
+| `Bolt.effect(name, secs)` | play a pixel effect over Bolt on the phone, the same names as `ctx.effect` (needs Bolt 2.4.0 on the phone) |
 | `Bolt.name` | what the user calls their Bolt |
 | `Bolt.close()` | close the page |
 

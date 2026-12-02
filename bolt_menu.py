@@ -1297,6 +1297,11 @@ class SettingsPage(Page):
             action.toggled.connect(c.setChecked)
             action.changed.connect(lambda a=action, c=c: c.setText(a.text()))
             self.lay.addWidget(c)
+        import fx
+        c = QCheckBox("Pixel effects (confetti, sparkles, hearts…)")
+        c.setChecked(bool(bot.cfg.get("effects", True)))
+        c.toggled.connect(lambda on: self.set_keep("effects", bool(on)))
+        self.lay.addWidget(c)
         self.keep = QComboBox()
         for key, text in (("asks", "when he asks something"), ("always", "after every answer"), ("never", "never")):
             self.keep.addItem(text, key)
@@ -1328,7 +1333,9 @@ class SettingsPage(Page):
     def refresh(self):
         from version import VERSION
         u = self.bot.update_info
-        self.version.setText(f"Version {VERSION}" + (f". Version {u['version']} is waiting: press Check for updates." if u else ""))
+        import fx
+        self.version.setText(f"Version {VERSION}" + (f". Version {u['version']} is waiting: press Check for updates." if u else "")
+                             + f"\n{fx.CREDIT}: github.com/patch-gg/pixelfx")
 
 
 PAGES = [HomePage, RemindersPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ScriptsPage, CalendarPage, ClipboardPage, SkillsPage, PlayPage, FriendsPage, SettingsPage]

@@ -5,7 +5,8 @@ import sys
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-datas = [("skills/*.py", "skills"), ("media_watch.ps1", "."), ("send_alert.ps1", "."), ("bolt.ico", "."), ("PLUGINS.md", ".")]
+datas = [("skills/*.py", "skills"), ("media_watch.ps1", "."), ("send_alert.ps1", "."), ("bolt.ico", "."), ("PLUGINS.md", "."), ("THIRD_PARTY.md", "."), ("effects/*.png", "effects"), ("effects/effects.json", "effects"),
+         ("effects/LICENSE-pixelfx.txt", "effects")]
 binaries = []
 hidden = [
     # built-in skills are loaded from files at runtime, so PyInstaller can't see what they import
@@ -20,7 +21,7 @@ for name in sorted(sys.stdlib_module_names - SKIP):
     if not name.startswith("_"):
         mods = collect_submodules(name, filter=lambda n: ".test" not in n and "idlelib" not in n)
         hidden += mods or [name]
-hidden += ["plugins", "plugin_settings", "connections", "secrets_store", "paths"]
+hidden += ["plugins", "plugin_settings", "connections", "secrets_store", "paths", "fx"]
 for pkg in ("vosk", "faster_whisper", "ctranslate2", "onnxruntime", "av", "tokenizers"):
     d, b, h = collect_all(pkg)
     datas += d
