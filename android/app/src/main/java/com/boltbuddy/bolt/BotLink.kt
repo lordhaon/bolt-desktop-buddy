@@ -120,7 +120,7 @@ object BotLink {
 
     fun me(withLook: Boolean = true) = JSONObject().apply {
         put("id", id); put("name", name); put("host", host); put("pub", pub); put("port", TCP_PORT)
-        if (withLook) put("look", JSONObject(Prefs.look))
+        if (withLook) put("look", JSONObject(Prefs.look - "art"))
         put("theme", Theme.name())
         put("addrs", JSONArray(myIps()))
     }
@@ -150,7 +150,10 @@ object BotLink {
         ?: if (!Robot.isRobotKind(f.look.optString("animal", "robot"))) "forest" else "tech"
 
     /** A friend's current look as a map (for Robot.draw). */
-    fun friendLook(f: Friend): Map<String, String> = Robot.fullLook(f.look.keys().asSequence().associateWith { f.look.optString(it) })
+    fun friendLook(f: Friend): Map<String, String> {
+        val raw = f.look.keys().asSequence().associateWith { f.look.optString(it) } - "art"
+        return if (f.id == Prefs.shareHome) Art.lookFor(raw) else Robot.fullLook(raw)     // your PC: its pictures too (Art.kt)
+    }
 
     /** Keep only plain, usable IPv4 addresses (no loopback / link-local / multicast), max 12, no repeats. */
     fun cleanAddrs(v: Any?): List<String> {
@@ -647,7 +650,7 @@ object BotLink {
         val key = keyFor(fid)
         val (ip, port) = at ?: addr(fid)
         obj.put("ts", System.currentTimeMillis() / 1000.0).put("n", LinkCrypto.randomHex(8)).put("addrs", JSONArray(myIps()))
-            .put("look", JSONObject(Prefs.look)).put("theme", Theme.name())       // so they see our current buddy and portal
+            .put("look", JSONObject(Prefs.look - "art")).put("theme", Theme.name())       // so they see our current buddy and portal
         val raw = post(ip, port, path, LinkCrypto.seal(key, obj.toString().toByteArray(), path.toByteArray()), mapOf("X-Bolt-Id" to id), timeoutSec)
         online[fid] = System.currentTimeMillis()
         return JSONObject(String(LinkCrypto.open(key, raw, path.toByteArray())))

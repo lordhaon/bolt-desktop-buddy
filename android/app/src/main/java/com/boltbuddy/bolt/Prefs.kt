@@ -33,6 +33,7 @@ object Prefs {
     // ---- the shared bot (Sync): the friend he lives on ("" = not shared), and the shared state
     var shareHome: String get() = str("share_home", ""); set(v) = put("share_home", v)
     var syncState: String get() = str("sync_state", "{}"); set(v) = put("sync_state", v)
+    var pcArt: String get() = str("pc_art", ""); set(v) = put("pc_art", v)          // the PC's pictures of its buddy (Art.kt)
 
     var name: String get() = str("name", "Bolt"); set(v) = put("name", v)
     var personality: String

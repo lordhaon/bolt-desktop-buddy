@@ -26,6 +26,7 @@ A skill file defines:
     ctx.auto                True in a routine or from a menu button: nobody is there to answer
     ctx.bot                 the Bot widget (only use it inside ctx.on_ui)
     ctx.data_dir            folder for files your skill keeps (skills/data)
+    ctx.fire(name, text="") something happened (like "dm"): starts your routines that wait for "<this file's name>:<name>"
 
 A skill can be a plugin too: settings, its own menu page, timers, commands, and changing what Bolt does. See PLUGINS.md.
 A bigger one can be a folder with an __init__.py instead of one file.
@@ -114,6 +115,19 @@ class SkillContext:
     def every(self, secs, fn):
         """Run fn on a background thread every `secs` seconds, until the plugin is turned off or reloaded."""
         self._m.plugins.every(self._skill.key, secs, fn)
+
+    def fire(self, name, text=""):
+        """Something happened that a routine can start on: "<plugin>:<name>" (Menu → Routines → + Trigger → When a plugin says so).
+        Name: letters, numbers and _. text: a short note for the chat (never run as a step). Safe to call from any thread."""
+        name = str(name)
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,40}", name):
+            raise ValueError("ctx.fire: the name can only have letters, numbers and _")
+        ev = f"{self._skill.key}:{name}"
+        why = ev + (f": {' '.join(str(text).split())[:100]}" if text else "")
+        self._m.plugins.action(kind="event", name=ev, text=str(text)[:200], source="plugin")
+        fn = getattr(self.bot, "routine_event", None)
+        if callable(fn):
+            self.on_ui(lambda: fn("event", name=ev, why=why))
 
     def after(self, secs, fn):
         self._m.plugins.every(self._skill.key, secs, fn, once=True)

@@ -47,7 +47,7 @@ from homeassist import INTENT as HA_INTENT, HomeAssistant
 from mailcheck import INTENT as MAIL_INTENT, MailChecker
 from connections import ConnectionsWindow
 from secrets_store import get_secret, read_secret
-from skills import SkillManager
+from skills import DATA_DIR as SKILL_DATA_DIR, SkillManager
 from share_setup import ShareSetupDialog
 from secrets_store import set_secret
 import botlink
@@ -58,6 +58,7 @@ from calendar_watch import CalendarMixin
 from pet_game import PetMixin, draw_hat
 from steps import StepMixin
 from focus_mode import FocusMixin
+from routine_triggers import RoutineTriggersMixin
 from bolt_menu import BoltMenu
 import animals as animallib
 import scout as scoutlib
@@ -119,6 +120,8 @@ DEFAULT_CONFIG = {
     "ha_url": "",              #   Windows Credential Manager, not in this file.
     "ha_events": True,         # let HA automations make him talk (event type "bolt_say")
     "ha_allow_unlock": False,  # allow "unlock the front door" / "open the garage"
+    "routine_triggers_on": True,     # routines may start by themselves (Menu → Routines; routine_triggers.py)
+    "routine_grace_minutes": 60,     # a routine time missed while the PC was off or asleep still runs if it's back within this long
     "email_enabled": False,    # IMAP email check (password in Windows Credential Manager)
     "email_server": "",
     "email_port": 993,
@@ -1114,7 +1117,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1257,11 +1260,15 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.server = start_alert_server(int(self.cfg["alert_port"]), self.bridge)
         self.link = botlink.BotLink(self.cfg, save_config, read_secret, set_secret)
         self.init_delivery(self.link, draw_robot, full_look, PAD_BOT)
-        self.init_sharing(self.link, REMINDERS_PATH.with_name(SYNC_NAME), full_look)
+        # looked up each time (not passed as they are now), so a plugin that adds a buddy or wraps the drawing counts too
+        self.init_sharing(self.link, REMINDERS_PATH.with_name(SYNC_NAME), lambda look: full_look(look),
+                          draw=lambda p, s, pose, look: draw_robot(p, s, pose, look),
+                          art_info=lambda look: (ANIMAL_NAMES.get(look.get("animal"), ""), is_robot(look)))
         self.init_pet()
         self.init_focus(REMINDERS_PATH.with_name("focus.json"))
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
         self.init_calendar(get_secret, set_secret, save_config)
+        self.init_routine_triggers(SKILL_DATA_DIR, idle_seconds)
         self.bridge.send_files.connect(self.on_explorer_files)
         QTimer.singleShot(2000, self.apply_explorer_menu)
         if self.cfg.get("link_enabled", True):

@@ -46,6 +46,8 @@ All optional. A plugin that only uses hooks can leave out `PATTERN` and `run`.
 | `COMMANDS = {"todo": fn}` | `/todo buy milk` in the chat calls `fn("buy milk", ctx)`. Bolt's own commands win |
 | `make_page(ctx)` | returns a QWidget, shown as a page in the menu. `PAGE = "Title"`, `ICON = "📦"`. Runs on the window's thread |
 | `refresh_page(ctx)` | called each time that page is shown |
+| `EVENTS = {"dm": "a new DM"}` | things it can say happened (with `ctx.fire`), offered when a routine is set to start "When a plugin says so" |
+| `ROUTINE_ACTIONS = {"post": {...}}` | actions a routine step can do (below) |
 
 ### Hooks
 
@@ -66,6 +68,8 @@ All optional. A plugin that only uses hooks can leave out `PATTERN` and `run`.
 - `{"kind": "ha", "text": ..., "reply": ...}`: Home Assistant did something
 - `{"kind": "reminder", "what": ..., "due": ..., "repeat": ...}`: a reminder was made
 - `{"kind": "run", "what": "app" | "routine" | "script" | "shortcut", "name": ...}`: a phone started something
+- `{"kind": "routine", "name": ..., "trigger": kind, "why": ...}` with `source` `"trigger"`: a routine started by itself
+- `{"kind": "event", "name": "plugin:what", "text": ...}` with `source` `"plugin"`: a plugin called `ctx.fire`
 
 ### ctx
 
@@ -82,6 +86,23 @@ All optional. A plugin that only uses hooks can leave out `PATTERN` and `run`.
 | `ctx.on_ui(fn)`, `ctx.call_ui(fn)` | run something on the window's thread (call_ui waits and returns its result). Anything that touches Qt or `ctx.bot`'s windows needs this |
 | `ctx.bot` | Bolt himself. His methods can change between versions, so use the things above where they do the job |
 | `ctx.wrap(name, fn, target=None)` | change what one of Bolt's methods does, from `on_load` |
+| `ctx.fire(name, text="")` | something happened (like `"dm"`): routines set to start on `"<plugin>:<name>"` start. `name` is letters, numbers and `_`; `text` is a short note shown with it (never run as a step). Any thread. Check `getattr(ctx, "fire", None)` to work on older Bolts |
+
+### Routine actions
+
+A routine step can do something your plugin offers. Menu → Routines → **+ Action…** lists each one as "🧩 Your plugin: label".
+
+```python
+ROUTINE_ACTIONS = {
+    "post": {"label": "Post to my feed", "ask": "What to post", "changes": True, "run": post_it},   # post_it(value, ctx) -> what to say
+    "peek": {"label": "How many new", "changes": False, "run": lambda value, ctx: f"{count()} new"},
+}
+```
+
+- `run(value, ctx)` runs on a background thread with `ctx.auto` True (and `ctx.phone` when a phone started the routine). Return what to say, or `""`.
+- `ask`: the label for a text box the user fills in when adding the step (its `value`); leave it out for none.
+- `changes` (default True): it changes or sends something. Then Bolt asks the first time the routine runs it, and leaves it out
+  when the routine starts by itself or from a phone unless the user ticked **Allow…** for that routine. Say False only for reading.
 
 `ctx.wrap` is the replacement for patching Bolt:
 
@@ -128,6 +149,7 @@ Plugins run on the PC, but one can have a page on the user's Android phone (a ga
 ```python
 NEEDS = "2.3.0"
 PHONE_OFFLINE = True                    # optional: the page is any use when the PC can't be reached
+PHONE_KIND = "game"                     # optional: a game's page is also under 🎮 Games on the phone's home screen
 
 def phone_page(ctx):                    # the page: one self-contained HTML string, at most 900 KB
     return PAGE_HTML

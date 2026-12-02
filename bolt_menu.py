@@ -402,7 +402,8 @@ class HabitsPage(Page):
 # ------------------------------------------------------------ routines
 class RoutinesPage(Page):
     TITLE, ICON, SKILL = "Routines", "📋", "routines"
-    HELP = "Several things in one go. Say the routine's name to run it. A step is anything you'd ask him to do."
+    HELP = ("Several things in one go. Say the routine's name to run it, or let it start by itself. "
+            "A step is anything you'd ask him to do, or an action: a program, Home Assistant, a website, a webhook…")
     QUICK = ["what's the date", "what's the weather", "will it rain tomorrow", "today's reminders", "tomorrow's reminders", "to-do list",
              "shopping list", "my habits", "what's on my calendar today", "check my clipboard", "lock my pc", "turn off the lights", "set the volume to 30", "pause the music", "dance", "wait 5 seconds",
              "focus for 25 minutes"]
@@ -425,11 +426,28 @@ class RoutinesPage(Page):
         self.step.setInsertPolicy(QComboBox.NoInsert)
         self.step.lineEdit().setPlaceholderText("Pick a step, or type anything you'd ask him")
         self.step.lineEdit().returnPressed.connect(self.add)
-        right.addLayout(row((self.step, 1), button("Add step", self.add, True)))
+        right.addLayout(row((self.step, 1), button("Add step", self.add, True),
+                            button("+ Action…", self.add_action, tip="Run a program, Home Assistant, open a website, a webhook…")))
+        self.steps.itemDoubleClicked.connect(lambda _: self.edit_action())
+        right.addWidget(label("Starts by itself", "h"))
+        self.trigs = QListWidget()
+        self.trigs.setMaximumHeight(96)
+        self.trigs.itemDoubleClicked.connect(lambda _: self.edit_trigger())
+        right.addWidget(self.trigs)
+        right.addLayout(row(button("+ Trigger…", self.add_trigger), button("Change…", self.edit_trigger),
+                            button("Remove", self.remove_trigger), None))
+        self.allow = QCheckBox("Allow programs, Home Assistant changes and webhooks when it starts by itself or from my phone")
+        self.allow.setToolTip("Off: those steps only run when you start the routine here (and said yes to them once).")
+        self.allow.clicked.connect(self.set_allow)
+        right.addWidget(self.allow)
         box = QHBoxLayout()
         box.addLayout(left, 2)
         box.addLayout(right, 3)
         self.lay.addLayout(box, 1)
+        self.auto_on = QCheckBox("Let routines start by themselves (times, unlocking the PC, my phone, plugins…)")
+        self.auto_on.setChecked(bool(self.bot.cfg.get("routine_triggers_on", True)))
+        self.auto_on.clicked.connect(self.set_auto_on)
+        self.lay.addWidget(self.auto_on)
         self.note = label()
         self.lay.addWidget(self.note)
 
@@ -466,10 +484,119 @@ class RoutinesPage(Page):
         return it.text() if it else None
 
     def fill_steps(self):
+        import routine_actions
+        import routine_triggers
         k = self.current()
         self.head.setText(f"Steps of \"{k}\"" if k else "Steps")
         self.steps.clear()
-        self.steps.addItems(self.data().get(k, []))
+        self.steps.addItems([routine_actions.label(x) for x in self.data().get(k, [])])
+        mod, ctx = self.skill()
+        meta = routine_triggers.of(ctx.data_dir, k) if (k and ctx) else {"auto": False, "triggers": []}
+        self.trigs.clear()
+        self.trigs.addItems([routine_triggers.describe(t, self._phone_name) for t in meta["triggers"]] or [])
+        if not meta["triggers"]:
+            self.trigs.addItem("Only when you ask (say its name or press ▶ Run)")
+        self.allow.setEnabled(bool(k))
+        self.allow.setChecked(bool(meta["auto"]))
+
+    def _phone_name(self, fid):
+        return self.bot.link.display(fid)
+
+    # ---- actions
+    def add_action(self, old=None, at=None):
+        from routine_dialogs import ActionDialog
+        import routine_actions
+        k = self.current()
+        mod, _ = self.skill()
+        if not k:
+            return self.note.setText("Make a routine first, with New…")
+        if old is None and len(self.data().get(k, [])) >= mod.MAX_STEPS:
+            return self.note.setText(f"That's the most steps a routine can have ({mod.MAX_STEPS}).")
+        ents = []
+        ha = getattr(self.bot, "ha", None)
+        if ha and ha.ready() and ha._states:
+            ents = [x["entity_id"] for x in ha._states if isinstance(x, dict) and x.get("entity_id")]
+        d = ActionDialog(self, old, routines=[n for n in self.data() if n != k], entities=ents,
+                         plugin_actions=routine_actions.plugin_actions(self.bot.skill_mgr))
+        if not d.exec() or not d.result_value:
+            return
+        v = d.result_value
+        if at is None:
+            self.change(lambda s: s.append(v), self.steps.count())
+        else:
+            self.change(lambda s: s.__setitem__(at, v), at)
+        if routine_actions.gated(v) and not v.get("ok"):
+            self.note.setText("Added. It changes things, so he'll ask you the first time it runs.")
+        if ha and ha.ready() and not ha._states:
+            threading.Thread(target=lambda: ha.states(), daemon=True).start()    # for the entity list next time
+
+    def edit_action(self):
+        i, k = self.steps.currentRow(), self.current()
+        steps = self.data().get(k, [])
+        if 0 <= i < len(steps) and isinstance(steps[i], dict):
+            self.add_action(steps[i], i)
+
+    # ---- triggers
+    def _meta(self):
+        import routine_triggers
+        mod, ctx = self.skill()
+        return routine_triggers, ctx.data_dir
+
+    def add_trigger(self, at=None):
+        from routine_dialogs import TriggerDialog
+        rt, folder = self._meta()
+        k = self.current()
+        if not k:
+            return self.note.setText("Make a routine first, with New…")
+        ts = rt.of(folder, k)["triggers"]
+        if at is None and len(ts) >= rt.MAX_TRIGGERS:
+            return self.note.setText(f"That's the most a routine can have ({rt.MAX_TRIGGERS}).")
+        phones = [(fid, self.bot.link.display(fid)) for fid, f in self.bot.link.friends.items() if f.get("share")]
+        events = []
+        for sk in list(self.bot.skill_mgr.plugins.running.values()):
+            had = getattr(sk.module, "EVENTS", None)
+            for name, text in (had.items() if isinstance(had, dict) else []):
+                events.append((f"{sk.key}:{name}", str(text)[:60]))
+        d = TriggerDialog(self, ts[at] if at is not None else None, phones=phones, events=events)
+        if not d.exec() or not d.result_value:
+            return
+        if at is None:
+            ts.append(d.result_value)
+        else:
+            ts[at] = d.result_value
+        rt.put(folder, k, triggers=ts)
+        self.fill_steps()
+        if not self.bot.cfg.get("routine_triggers_on", True):
+            self.note.setText("Saved. Routines starting by themselves is off: tick it below to let them.")
+
+    def edit_trigger(self):
+        rt, folder = self._meta()
+        i = self.trigs.currentRow()
+        if 0 <= i < len(rt.of(folder, self.current())["triggers"]):
+            self.add_trigger(i)
+
+    def remove_trigger(self):
+        rt, folder = self._meta()
+        k, i = self.current(), self.trigs.currentRow()
+        ts = rt.of(folder, k)["triggers"]
+        if 0 <= i < len(ts):
+            ts.pop(i)
+            rt.put(folder, k, triggers=ts)
+            self.fill_steps()
+
+    def set_allow(self, on):
+        rt, folder = self._meta()
+        k = self.current()
+        if not k:
+            return
+        if on and not yes(self, f"Let \"{k}\" run programs, Home Assistant changes, POST webhooks and plugin actions when it starts by "
+                                "itself or from your phone? (Each one still needs a yes from you the first time.)"):
+            return self.allow.setChecked(False)
+        rt.put(folder, k, auto=on)
+
+    def set_auto_on(self, on):
+        self.bot.cfg["routine_triggers_on"] = bool(on)
+        self.bot.skill_mgr.save_config(self.bot.cfg)
 
     def change(self, fn, pick=None):
         k, data = self.current(), self.data()
@@ -529,13 +656,32 @@ class RoutinesPage(Page):
         if ready:
             data[k] = list(mod.READY_MADE[k])
         self.save(data)
+        import routine_triggers
+        routine_triggers.forget(self.skill()[1].data_dir, k)
         self.refresh(k if ready else None)
 
     def run(self):
+        import routine_actions
         k = self.current()
-        if k:
-            self.win.ask(self.SKILL, f"run {k}", lambda r: self.note.setText(r))
-            self.note.setText("Running…")
+        mod, ctx = self.skill()
+        if not k or not mod:
+            return
+        new = mod.pending(k, self.data(), ctx)
+        if new and not yes(self, f"{k} will do this for the first time (or it's changed since):\n\n"
+                                 + "\n".join(routine_actions.label(s) for s in new) + "\n\nGo ahead?"):
+            return
+        if new:
+            mod.approve_all(k, ctx)
+
+        def work():
+            try:
+                r = mod.run_steps(k, mod.load(ctx), ctx, how="pc")
+            except Exception as e:
+                r = f"That didn't work: {e}"
+            self.bot.skill_mgr.plugins.action(skill=self.SKILL, text=f"run {k}", reply=str(r or ""), source="menu")
+            self.win.answered.emit(self.note.setText, str(r or "Done."))
+        threading.Thread(target=work, daemon=True).start()
+        self.note.setText("Running…")
 
 
 # ------------------------------------------------------------ shortcuts

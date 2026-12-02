@@ -86,17 +86,23 @@ object Robot {
         look?.forEach { (k, v) -> if (PARTS[k]?.containsKey(v) == true) out[k] = v }
         val ok = colorsFor(out["animal"]!!)
         if (out["color"] !in ok) out["color"] = ok.first()
+        look?.get("art")?.let { if (Art.keeps(it, out)) out["art"] = it }     // the PC's pictures of a buddy we can't draw (Art.kt)
         return out
     }
 
     /** Robots get jets, the tech theme and the robot voice; everything else is an animal (like the PC's kinds.py). */
     fun isRobotKind(animal: String?) = animal.isNullOrEmpty() || animal == "robot" || animal in Robots.NAMES
-    fun isPet(look: Map<String, String>?) = !isRobotKind(fullLook(look)["animal"])
+    fun isPet(look: Map<String, String>?): Boolean {
+        val full = fullLook(look)
+        Art.about(full)?.let { return !it.second }          // shown with the PC's pictures: the PC says which it is
+        return !isRobotKind(full["animal"])
+    }
 
     private val paint = Paint().apply { isAntiAlias = false }
 
     fun draw(cv: Canvas, s: Float, pose: Pose, lookIn: Map<String, String>?) {
         val look = fullLook(lookIn)
+        look["art"]?.let { if (Art.draw(cv, s, pose, it)) return }
         if (look["animal"] in Robots.NAMES) return Robots.draw(cv, s, pose, look["animal"]!!, look["color"]!!)
         if (look["animal"] != "robot") return Animals.draw(cv, s, pose, look["animal"]!!, look["color"]!!)
         val pal = PALETTES[look["color"]] ?: PALETTES["sky"]!!

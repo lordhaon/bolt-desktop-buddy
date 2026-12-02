@@ -4,17 +4,25 @@ A device asks over the bot link (a sealed /sync request), about every 20 seconds
 Only a friend you've marked as your own device ("share" in the friends list) gets an answer; everyone else is refused.
 Shared: reminders, name, look, theme, personality, and the pet game's progress. Never shared: keys, passwords, voice and other settings.
 The rules for merging are in sync_core.py.
+
+Your buddy's pictures go too (buddy_art.py), for a phone that asks for them (it sends "art": the id it has, or ""):
+the phone draws built-in buddies itself, but needs these for one it doesn't know, like a plugin's custom character.
+They're only sent when they've changed since the id the phone has, and older phones (which don't ask) never get them.
 """
 import json
 import os
 import time
 
+import buddy_art
 import sync_core
 
 
 class SharingMixin:
-    def init_sharing(self, link, path, full_look):
+    def init_sharing(self, link, path, full_look, draw=None, art_info=None):
+        """draw(painter, scale, pose, look) draws the buddy (bot.draw_robot); art_info(look) -> (name, is a robot).
+        Without draw, phones just don't get pictures."""
         self._sync_path, self._norm_look = path, full_look
+        self._art_draw, self._art_info, self._art_cache = draw, art_info, buddy_art.ArtCache()
         try:
             self.sync_state = sync_core.clean(json.loads(path.read_text(encoding="utf-8")))
         except Exception:
@@ -74,6 +82,9 @@ class SharingMixin:
         try:
             if (self.link.friends.get(req["fid"]) or {}).get("share"):
                 reply = self._sync(req["obj"])
+                seen = getattr(self, "routine_phone_seen", None)      # routines that start when your phone connects or goes
+                if seen:
+                    seen(req["fid"])
         except Exception as e:
             print("sync failed:", e)
             reply = {"error": "sync failed"}
@@ -87,7 +98,26 @@ class SharingMixin:
             self._apply_shared()
         if show:
             self.show_reminder([(e["t"], "") for e in show])
+        if isinstance(obj.get("art"), str):              # a phone that can show pictures of buddies it doesn't know
+            art = self.buddy_art()
+            if art and art["id"] != obj["art"]:
+                reply["art"] = art
         return reply
+
+    def buddy_art(self):
+        """Pictures of the buddy as this PC draws him now (buddy_art.py), or None. Drawn again only when needed."""
+        if not self._art_draw:
+            return None
+        look = self._norm_look(self.cfg.get("look"))
+
+        def make():
+            label, robot = self._art_info(look) if self._art_info else ("", False)
+            return buddy_art.render(self._art_draw, look, label=label, robot=robot)
+        try:
+            return self._art_cache.get(look, time.time(), make)
+        except Exception as e:
+            print("couldn't make the buddy's pictures for the phone:", e)
+            return None
 
     def _apply_shared(self):
         self._save_sync()

@@ -130,7 +130,8 @@ class AskingMixin:
                 html, h = self._phone_page(s, fid)
                 items.append({"key": key, "name": str(getattr(s.module, "PAGE", "") or s.name)[:40], "icon": str(getattr(s.module, "ICON", "🧩"))[:4],
                               "about": str(s.description)[:300], "examples": [str(e)[:120] for e in s.examples[:8]], "hash": h,
-                              "offline": bool(getattr(s.module, "PHONE_OFFLINE", False))})
+                              "offline": bool(getattr(s.module, "PHONE_OFFLINE", False)),
+                              "kind": str(getattr(s.module, "PHONE_KIND", "") or "other")[:20]})      # "game": under 🎮 Games
             return {"ok": True, "items": items}
         s = mine.get(str(obj.get("key")))
         if not s:
@@ -208,7 +209,7 @@ class AskingMixin:
                     said.append(mod.run_auto(n, ctx))
                 else:
                     mod, ctx = self._mine("routines")
-                    said.append(mod.run_steps(n, mod.load(ctx), ctx))
+                    said.append(mod.run_steps(n, mod.load(ctx), ctx, how="phone"))
             except Exception as e:
                 print("couldn't start for the phone:", kind, n, e)
                 said.append(f"{n} didn't work.")

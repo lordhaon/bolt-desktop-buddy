@@ -62,11 +62,14 @@ class PluginsActivity : Activity() {
         for (p in list) {
             col.addView(label("${p.icon}  ${p.name}", 17f, Theme.head, true).apply { setPadding(0, dp(14), 0, dp(2)) })
             if (p.about.isNotEmpty()) col.addView(label(p.about, 13f, Theme.muted))
-            if (p.hasPage) col.addView(button(if (p.offline) "Open" else "Open (needs the PC)", true) {
-                startActivity(Intent(this, PluginActivity::class.java).putExtra("key", p.key))
-            })
-            else {
-                col.addView(label("It has no page for the phone, so ask him in the chat:", 13f, Theme.muted))
+            if (p.hasPage) {
+                if (p.isGame) col.addView(label("Also under 🎮 Games on the home screen.", 13f, Theme.muted))
+                col.addView(button(if (p.offline) "Open" else "Open (needs the PC)", true) {
+                    startActivity(Intent(this, PluginActivity::class.java).putExtra("key", p.key))
+                })
+            } else {
+                col.addView(label(if (p.isGame) "It has no page for the phone yet (a newer version of it on the PC may have one, under 🎮 Games). For now, ask him in the chat:"
+                                  else "It has no page for the phone, so ask him in the chat:", 13f, Theme.muted))
                 for (e in p.examples) col.addView(button("💬  $e") { startActivity(Intent(this, ChatActivity::class.java).putExtra("type", e)) })
             }
         }

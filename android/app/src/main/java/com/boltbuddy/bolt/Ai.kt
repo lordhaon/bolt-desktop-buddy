@@ -16,7 +16,9 @@ object Ai {
     private val main = Handler(Looper.getMainLooper())
 
     /** What your buddy is, like the PC's animal blurbs. */
-    private fun buddy(): String = when (val kind = Robot.fullLook(Prefs.look)["animal"]!!) {
+    private fun buddy(): String = Art.about(Robot.fullLook(Prefs.look))?.takeIf { it.first.isNotBlank() }?.let { (label, robot) ->
+        "a tiny pixel-art ${label.lowercase()}" + if (robot) " robot with jets" else " (you do everything with cute magic)"
+    } ?: when (val kind = Robot.fullLook(Prefs.look)["animal"]!!) {
         "axolotl" -> "a tiny pixel-art axolotl with feathery gills that wiggle when you're happy, little front paws and tiny " +
             "wings for flying (you say 'blub' sometimes, and do everything with cute magic)"
         "bunny" -> "a tiny pixel-art bunny with long floppy ears, a cotton-ball tail and tiny wings for flying (you do everything with cute magic)"

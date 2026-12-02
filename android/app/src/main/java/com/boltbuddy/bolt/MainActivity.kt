@@ -174,10 +174,20 @@ class MainActivity : Activity() {
 
     private fun games(anchor: View) {
         val best = Pet.now().best
+        Plugins.init(this)
+        Plugins.refresh()                                      // (at most every few minutes) so a new plugin game shows up
+        val fromPc = Plugins.games()
         PopupMenu(this, anchor).apply {
             menu.add(0, 1, 1, "⭐  Star Catch" + (best[GameActivity.CATCH]?.let { "   best $it" } ?: ""))
             menu.add(0, 2, 2, "🪞  Copy Me" + (best[GameActivity.COPY]?.let { "   best $it" } ?: ""))
+            fromPc.forEachIndexed { i, p ->                     // plugin games from your PC: their own page (PLUGINS.md, PHONE_KIND)
+                menu.add(0, 100 + i, 100 + i, "${p.icon}  ${p.name}" + if (p.offline) "" else "   (needs the PC)")
+            }
             setOnMenuItemClickListener { m ->
+                if (m.itemId >= 100) {
+                    fromPc.getOrNull(m.itemId - 100)?.let { startActivity(Intent(this@MainActivity, PluginActivity::class.java).putExtra("key", it.key)) }
+                    return@setOnMenuItemClickListener true
+                }
                 if (Pet.now().energy < Pet.GAME_ENERGY) withBuddy { say("I'm too sleepy to play. Can I have a nap first?", 4) }
                 else {
                     if (Pet.napping) withBuddy { toggleNap() }

@@ -12,9 +12,18 @@ import java.io.File
  * kept here so it opens at once, and works without the PC if the plugin says so.
  */
 object Plugins {
-    data class Item(val key: String, val name: String, val icon: String, val about: String, val examples: List<String>, val hash: String, val offline: Boolean) {
+    data class Item(val key: String, val name: String, val icon: String, val about: String, val examples: List<String>, val hash: String, val offline: Boolean,
+                    val kind: String = "") {
         val hasPage get() = hash.isNotEmpty()
+        /** A game: its page goes under 🎮 Games too. The plugin says so (PHONE_KIND = "game"); an older PC doesn't send that,
+         *  so then one called "games" (or "... game") counts. */
+        val isGame get() = if (kind.isNotEmpty()) kind == "game" else GAMEY.containsMatchIn(name) || GAMEY.containsMatchIn(key.replace('_', ' '))
     }
+
+    private val GAMEY = Regex("\\bgames?\\b", RegexOption.IGNORE_CASE)
+
+    /** Plugin games with a page, for the Games button. */
+    fun games(): List<Item> = all().filter { it.isGame && it.hasPage }
 
     private const val EVERY = 5 * 60_000L
     private const val MAX_SAVED = 200_000
@@ -47,12 +56,13 @@ object Plugins {
         if (!KEY.matches(key)) return@mapNotNull null
         val ex = o.optJSONArray("examples")
         Item(key, o.optString("name", key).take(40), o.optString("icon", "🧩").take(4), o.optString("about").take(300),
-            (0 until minOf(ex?.length() ?: 0, 8)).map { ex!!.optString(it).take(120) }.filter { it.isNotBlank() }, o.optString("hash").take(64), o.optBoolean("offline"))
+            (0 until minOf(ex?.length() ?: 0, 8)).map { ex!!.optString(it).take(120) }.filter { it.isNotBlank() }, o.optString("hash").take(64), o.optBoolean("offline"),
+            o.optString("kind").trim().lowercase().take(20))
     }.distinctBy { it.key }
 
     private fun json(l: List<Item>) = JSONArray(l.map {
         JSONObject().put("key", it.key).put("name", it.name).put("icon", it.icon).put("about", it.about).put("examples", JSONArray(it.examples))
-            .put("hash", it.hash).put("offline", it.offline)
+            .put("hash", it.hash).put("offline", it.offline).put("kind", it.kind)
     })
 
     /** What your PC had last. Another PC's don't count. */

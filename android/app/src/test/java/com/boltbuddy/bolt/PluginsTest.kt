@@ -23,6 +23,17 @@ class PluginsTest {
         for (t in listOf("my notes", "open my notes", "play", "games are fun", "")) assertNull(t, Plugins.called(t, list))
     }
 
+    @Test fun gamesSayWhatTheyAre() {
+        val l = Plugins.parse(JSONArray("""[{"key":"chess_pack","name":"Chess","hash":"a","kind":"game"},
+            {"key":"bolt_games","name":"Games","hash":"b"},{"key":"notes","name":"My notes","hash":"c"},
+            {"key":"game_tracker","name":"Scores","hash":"d","kind":"tool"},{"key":"chores","name":"Chores","hash":"","kind":"GAME "}]"""))
+        assertEquals(listOf(true, true, false, false, true), l.map { it.isGame })   // kind wins; without one (older PCs) the name or key
+        assertEquals("game", l[0].kind)
+        assertFalse(l[4].hasPage)
+        assertFalse(list[1].isGame)
+        assertTrue(list[0].isGame)
+    }
+
     @Test fun wraps() {
         val evil = "{\"a\":\"</script><script>alert(1)</script>\"}"
         val p = Plugins.wrap("<!DOCTYPE html>\n<html lang=\"en\"><head data-x>\n<title>t</title></head><header>hi</header></html>", mapOf("bg" to "#112233"), "Bo\"lt</script>", evil)

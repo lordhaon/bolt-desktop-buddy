@@ -1,9 +1,13 @@
 """Routines: a few things one after another. "Good morning" and "good night" are ready made, and you can change them or
-add your own. Saved in skills/data/routines.json. A step is anything you'd ask Bolt to do (see steps.py)."""
+add your own. Saved in skills/data/routines.json. A step is anything you'd ask Bolt to do (see steps.py), or one of the
+actions only the menu can add, saved as a dict (routine_actions.py: a program, Home Assistant, a webhook, ...).
+Routines can also start by themselves (routine_triggers.py: times, unlocking the PC, your phone, plugins...)."""
 import difflib
 import json
 import re
 
+import routine_actions as actions
+import routine_triggers as triggers
 from skills import clean
 
 NAME = "Routines"
@@ -43,7 +47,8 @@ def split(s):
 def load(ctx):
     try:
         mine = json.loads((ctx.data_dir / "routines.json").read_text(encoding="utf-8"))
-        mine = {k: [str(x) for x in v] for k, v in mine.items() if isinstance(v, list)}
+        mine = {k: [x for x in (str(y) if not isinstance(y, dict) else actions.clean(y) for y in v) if x is not None]
+                for k, v in mine.items() if isinstance(v, list)}
     except Exception:
         mine = {}
     return {**{k: list(v) for k, v in READY_MADE.items()}, **mine}
@@ -90,7 +95,17 @@ def wanted(text, match, ctx):
 
 
 def _steps(xs):
-    return ", then ".join(xs)
+    return ", then ".join(actions.label(x) for x in xs)
+
+
+def _when(ctx, k):
+    ts = [t for t in triggers.of(ctx.data_dir, k)["triggers"] if t["on"]]
+    return (" It starts by itself: " + "; ".join(triggers.describe(t, _phone_name(ctx)) for t in ts) + ".") if ts else ""
+
+
+def _phone_name(ctx):
+    link = getattr(ctx.bot, "link", None)
+    return (lambda fid: link.display(fid)) if link else None
 
 
 def _edit(t, ctx, data):
@@ -116,11 +131,14 @@ def _edit(t, ctx, data):
         data[k] = split(m.group(2))
     elif rem:
         what = norm(m.group(1))
-        hit = [s for s in data[k] if norm(s) == what] or [s for s in data[k] if what in norm(s)] \
-            or difflib.get_close_matches(what, data[k], 1, 0.7)
+        labels = [actions.label(s) for s in data[k]]
+        hit = [s for s, lb in zip(data[k], labels) if norm(lb) == what] or [s for s, lb in zip(data[k], labels) if what in norm(lb)]
+        if not hit:
+            close = difflib.get_close_matches(what, [norm(lb) for lb in labels], 1, 0.7)
+            hit = [s for s, lb in zip(data[k], labels) if close and norm(lb) == close[0]]
         if not hit:
             return f"{m.group(1)} isn't in your {k} routine. It has: {_steps(data[k])}."
-        data[k] = [s for s in data[k] if s != hit[0]]
+        data[k] = [s for s in data[k] if s is not hit[0]]
     else:
         def drop():
             d = load(ctx)
@@ -128,6 +146,7 @@ def _edit(t, ctx, data):
             if k in READY_MADE:
                 d[k] = list(READY_MADE[k])
             _save(ctx, d)
+            triggers.forget(ctx.data_dir, k)
             return f"📋 {k.capitalize()} is back to how it started." if k in READY_MADE else f"🗑️ Deleted the {k} routine."
         return ctx.confirm(f"Put {k} back to how it started?" if k in READY_MADE else f"Delete the {k} routine?", drop)
     _save(ctx, data)
@@ -144,23 +163,80 @@ def run(text, match, ctx):
     m = SHOW.match(t)
     k = find(m.group(1), data) if m else None
     if k:
-        return f"📋 {k.capitalize()}: {_steps(data[k])}." if data[k] else f"📋 {k.capitalize()} is empty."
+        return (f"📋 {k.capitalize()}: {_steps(data[k])}." if data[k] else f"📋 {k.capitalize()} is empty.") + _when(ctx, k)
     k = _called(text, ctx, data)
     if not k:
         return None
-    return run_steps(k, data, ctx)
+    how = "phone" if ctx.phone else "auto" if ctx.auto else "pc"
+    if how == "pc":
+        new = pending(k, data, ctx)
+        if new:
+            def go():
+                approve_all(k, ctx)
+                return run_steps(k, load(ctx), ctx, how="pc")
+            return ctx.confirm(f"📋 {k.capitalize()} will {_steps(new)} for the first time (or it's changed since). Go ahead?", go)
+    return run_steps(k, data, ctx, how=how)
 
 
-def run_steps(k, data, ctx):
-    """Do a routine's steps. Returns what to say."""
-    lines = [{"good morning": "☀️ Good morning!", "good night": "🌙 Good night!"}.get(k, "")]
+def pending(k, data, ctx, depth=0, seen=None):
+    """Steps that change things and haven't been said yes to as they are now (in this routine, and ones it runs)."""
+    seen = set() if seen is None else seen
+    if k in seen or depth > actions.MAX_DEPTH:
+        return []
+    seen.add(k)
+    pa = actions.plugin_actions(ctx.bot.skill_mgr)
+    out = []
+    for s in data.get(k, []):
+        if isinstance(s, dict):
+            p = pa.get((s.get("plugin"), s.get("action")))
+            if actions.gated(s, p[1] if p else None) and not actions.ok_now(s):
+                out.append(s)
+            if s["do"] == "routine":
+                out += pending(s["name"], data, ctx, depth + 1, seen)
+    return out
+
+
+def approve_all(k, ctx, depth=0, seen=None):
+    """You said yes: mark this routine's (and the ones it runs) steps that change things as okay, as they are now."""
+    data = load(ctx)
+    seen = set() if seen is None else seen
+    names, todo = [], [(k, 0)]
+    while todo:
+        n, d = todo.pop()
+        if n in seen or d > actions.MAX_DEPTH or n not in data:
+            continue
+        seen.add(n)
+        names.append(n)
+        for s in data[n]:
+            if isinstance(s, dict):
+                if actions.gated(s) or s["do"] == "plugin":
+                    actions.approve(s)
+                if s["do"] == "routine":
+                    todo.append((s["name"], d + 1))
+    _save(ctx, data)
+    return names
+
+
+def run_steps(k, data, ctx, how=None, depth=0):
+    """Do a routine's steps. Returns what to say.
+    how: "pc" (you asked, here, and said yes to anything new), "phone", "trigger" (it started by itself) or "auto" (the rest).
+    Steps that change things only run from the phone or a trigger if the routine is allowed to (routine_actions.py)."""
+    how = how or ("phone" if ctx.phone else "auto")
+    if k not in data:
+        return f"I don't have a routine called {k}."
+    allowed = triggers.of(ctx.data_dir, k)["auto"]
+    lines = [{"good morning": "☀️ Good morning!", "good night": "🌙 Good night!"}.get(k, "") if depth == 0 else ""]
     for s in data[k]:
         try:
-            r = ctx.bot.do_step(s, phone=ctx.phone)
+            if isinstance(s, dict):
+                r = actions.run(s, ctx.bot, ctx.bot.skill_mgr, how=how, allowed=allowed, depth=depth, here=not ctx.phone,
+                                run_routine=lambda n, d: run_steps(find(n, data) or n, data, ctx, how=how, depth=d))
+            else:
+                r = ctx.bot.do_step(s, phone=ctx.phone)
         except Exception as e:
-            print("routine step failed:", s, e)
-            r = f"\"{s}\" didn't work."
+            print("routine step failed:", actions.label(s), e)
+            r = f"\"{actions.label(s)}\" didn't work."
         if r is None:
-            r = f"(\"{s}\" only works at the PC.)" if ctx.phone else f"I don't know how to \"{s}\"."
+            r = f"(\"{actions.label(s)}\" only works at the PC.)" if ctx.phone else f"I don't know how to \"{actions.label(s)}\"."
         lines.append(r)
-    return "\n".join(x for x in lines if x) or f"✓ {k.capitalize()}: done."
+    return "\n".join(x for x in lines if x) or ("" if depth else f"✓ {k.capitalize()}: done.")

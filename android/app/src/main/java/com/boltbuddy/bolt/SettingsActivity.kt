@@ -242,9 +242,13 @@ class SettingsActivity : Activity() {
         main.postDelayed({ stage.activate(); refresh() }, 700)
     }
 
-    private fun currentLook(): Map<String, String> = spinners.mapValues { (part, sp) ->
-        val keys = if (part == "color") colorKeys else Robot.PARTS[part]!!.keys.toList()
-        keys[sp.selectedItemPosition.coerceIn(0, keys.size - 1)]
+    private fun currentLook(): Map<String, String> {
+        val picked = spinners.mapValues { (part, sp) ->
+            val keys = if (part == "color") colorKeys else Robot.PARTS[part]!!.keys.toList()
+            keys[sp.selectedItemPosition.coerceIn(0, keys.size - 1)]
+        }
+        // showing the PC's pictures of a buddy this app can't draw (Art.kt): they stay until you pick a different buddy
+        return Prefs.look["art"]?.let { Robot.fullLook(picked + ("art" to it)) } ?: picked
     }
 
     /** The colour list only shows colours for the chosen buddy (robot palettes, or that animal's colours). */

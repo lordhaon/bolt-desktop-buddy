@@ -167,6 +167,7 @@ object Sync {
         Prefs.shareHome = fid
         Prefs.syncState = "{}"
         rev = ""; sent = null; status = if (fid.isEmpty()) "" else "Connecting…"
+        if (fid.isEmpty() && Art.id.isNotEmpty()) { Art.clear(); BoltService.instance?.reloadLook() }   // not the PC's buddy any more
         if (on) { Prefs.saveReminders(Prefs.reminders()); sync() }
     }
 
@@ -186,7 +187,7 @@ object Sync {
         main.removeCallbacks(ticker); main.postDelayed(ticker, 700)
     }
 
-    private fun mine(): Map<String, Any> = mapOf("name" to Prefs.name, "look" to Prefs.look, "theme" to Prefs.theme, "personality" to Prefs.personality)
+    private fun mine(): Map<String, Any> = mapOf("name" to Prefs.name, "look" to (Prefs.look - "art"), "theme" to Prefs.theme, "personality" to Prefs.personality)
 
     private fun stamped(): SyncCore.State {
         val s = state
@@ -203,7 +204,7 @@ object Sync {
         if (Prefs.reminders().any { it.id.isEmpty() }) Prefs.saveReminders(Prefs.reminders())
         val s = stamped()
         busy = true
-        val req = JSONObject().put("rev", rev)
+        val req = JSONObject().put("rev", rev).put("art", Art.id)     // "art": we can show the PC's pictures of its buddy
         if (s != sent) req.put("state", SyncCore.json(s))
         Thread({
             val res = try { Result.success(BotLink.sync(home, req)) } catch (e: Exception) { Result.failure(e) }
@@ -228,7 +229,12 @@ object Sync {
         rev = o.optString("rev")
         status = "✓ In step with the PC"
         Plugins.refresh()
-        val theirs = o.optJSONObject("state") ?: return
+        val newArt = o.optJSONObject("art")?.let { Art.store(it) } ?: false      // pictures of a buddy we can't draw (Art.kt)
+        val theirs = o.optJSONObject("state")
+        if (theirs == null) {
+            if (newArt && applyProfile(state)) BoltService.instance?.let { it.reloadLook(); it.say("Fresh from the PC! How do I look?", 4) }
+            return
+        }
         val now = System.currentTimeMillis()
         val (next, show) = SyncCore.merge(stamped(), SyncCore.parse(theirs), now, theirsWin = true)
         sent = next.takeIf { it == SyncCore.parse(theirs) } ?: asked
@@ -248,7 +254,7 @@ object Sync {
             "name" -> set(Prefs.name, e.v as String) { Prefs.name = it }
             "theme" -> set(Prefs.theme, e.v as String) { Prefs.theme = it }
             "personality" -> if (Prefs.personality.trim() != e.v) Prefs.personality = e.v as String
-            "look" -> set(Prefs.look, Robot.fullLook(SyncCore.lookOf(e.v))) { Prefs.look = it }
+            "look" -> set(Prefs.look, Art.lookFor(SyncCore.lookOf(e.v))) { Prefs.look = it }
         }
         return changed
     }
