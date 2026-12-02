@@ -1131,8 +1131,9 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.talk_until = 0.0
         self.look = full_look(self.cfg.get("look"))
         self.effects = fxlib.Effects({"head": lambda: self.spot(PAD_TOP), "middle": lambda: self.spot(PAD_TOP + GRID_H / 2),
-                                      "feet": lambda: self.spot(PAD_TOP + GRID_H)},
-                                     lambda: fxlib.pixel(self.scale, GRID_H), lambda: bool(self.cfg.get("effects", True)))
+                                      "feet": lambda: self.spot(PAD_TOP + GRID_H), "cell": self.spot_cell},
+                                     lambda: fxlib.pixel(self.scale, GRID_H), lambda: bool(self.cfg.get("effects", True)),
+                                     facing=lambda: self.facing)
         self.customizer = None
         self.voice = voicelib.Voice(self.cfg, on_start=lambda d: setattr(self, "talk_until", time.time() + d))
         self.setCursor(Qt.PointingHandCursor)
@@ -1174,7 +1175,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.searching = False        # holding the magnifying glass
         self.apps = []
         self.start_rect = None
-        self.app_menu = applib.AppMenu(self.cfg["name"], themes.resolve(self.cfg.get("theme", "auto"), self.is_pet()))
+        self.app_menu = applib.AppMenu(self.cfg["name"], self.theme_name())
 
         # screen hopping
         self.hop = None               # dict describing the current jump / portal trip
@@ -1325,7 +1326,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         return f"{self.cfg['name']}  ·  {model_name(self.cfg)}"
 
     def theme_name(self):
-        return themes.resolve(self.cfg.get("theme", "auto"), self.is_pet())
+        return themes.resolve(self.cfg.get("theme", "auto"), self.is_pet(), (getattr(self, "look", None) or {}).get("animal"))
 
     def apply_theme(self):
         """Panels, menus, cards and portals follow the chosen theme (robot -> tech, animals -> forest by default)."""
@@ -1403,6 +1404,14 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         if not self.isVisible():
             return None
         return self.mapToGlobal(QPoint(self.width() // 2, int(row * self.scale)))
+
+    def spot_cell(self, x, y):
+        """Where a cell of his grid is on the screen, as he faces now (he's drawn facing right, mirrored when he faces left)."""
+        if not self.isVisible():
+            return None
+        s = self.scale
+        cx = (PAD_X + x) * s if self.facing > 0 else self.width() - (PAD_X + x) * s
+        return self.mapToGlobal(QPoint(int(cx), int((PAD_TOP + y) * s)))
 
     def effect(self, name, secs=None):
         """Play a pixel effect over him (fx.py): confetti, poof, zap, hearts, sleep, alert, sparkle, dizzy, halo."""

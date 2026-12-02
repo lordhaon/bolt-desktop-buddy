@@ -10,6 +10,7 @@ follows him while he walks. Plugins: ctx.effect("confetti").
 """
 import json
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QImage, QPainter
@@ -37,6 +38,7 @@ def pixel(scale, tall):
 
 _info = None
 _sheets = {}
+_extra = {}        # effects plugins added: "plugin.name" -> its info, with "dir"
 
 
 def info():
@@ -51,12 +53,51 @@ def info():
 
 
 def names():
+    """Bolt's own."""
     return list(info())
+
+
+def known(name):
+    return name in info() or name in _extra
+
+
+def find(name):
+    return info().get(name) or _extra.get(name)
+
+
+def register(prefix, folder):
+    """A plugin's effects: folder/effects.json and a PNG for each, played as "<prefix>.<name>". Returns their names.
+    Beyond Bolt's own fields each can say where it goes: "where" (head, middle, feet) or "cell": [x, y] on his grid as he
+    faces right, "flip": true to turn round with him, and "move": [x, y] pixels a second to travel."""
+    from pathlib import Path
+    folder = Path(folder)
+    data = json.loads((folder / "effects.json").read_text(encoding="utf-8"))
+    out = []
+    for n, m in data.items():
+        if not (isinstance(n, str) and n.replace("_", "").isalnum() and isinstance(m, dict)):
+            continue
+        try:
+            m = dict(m, w=int(m["w"]), h=int(m["h"]), n=int(m["n"]), fps=int(m.get("fps", 30)), cols=max(1, int(m.get("cols", 1))),
+                     ox=float(m.get("ox", 0)), oy=float(m.get("oy", 0)), loop=bool(m.get("loop")), dir=str(folder), file=f"{n}.png")
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 < m["w"] <= 2048 and 0 < m["h"] <= 2048 and 0 < m["n"] <= 2000 and 0 < m["fps"] <= 120:
+            _extra[f"{prefix}.{n}"] = m
+            _sheets.pop(f"{prefix}.{n}", None)
+            out.append(n)
+    return out
+
+
+def unregister(prefix):
+    for k in [k for k in _extra if k.startswith(prefix + ".")]:
+        _extra.pop(k)
+        _sheets.pop(k, None)
 
 
 def sheet(name):
     if name not in _sheets:
-        img = QImage(str(DIR / f"{name}.png"))
+        m = _extra.get(name)
+        img = QImage(str(Path(m["dir"]) / m["file"]) if m else str(DIR / f"{name}.png"))
         _sheets[name] = None if img.isNull() else img
     return _sheets[name]
 
@@ -76,14 +117,15 @@ def frame_at(m, secs, until=None):
 class Effect(QWidget):
     """One effect playing. where() gives the screen point its middle goes on (None: stop)."""
 
-    def __init__(self, name, scale, where, secs=None):
+    def __init__(self, name, scale, where, secs=None, flip=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
                          | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.name, self.m, self.img, self.s, self.where, self.secs = name, info()[name], sheet(name), max(1, int(scale)), where, secs
+        self.name, self.m, self.img, self.s, self.where, self.secs = name, find(name), sheet(name), max(1, int(scale)), where, secs
+        self.flip = bool(flip)
         self.setFixedSize(self.m["w"] * self.s, self.m["h"] * self.s)
         self.t0, self.i = time.monotonic(), 0
         self.timer = QTimer(self, interval=33, timeout=self.step)
@@ -94,7 +136,14 @@ class Effect(QWidget):
         at = self.where()
         if at is None:
             return False
-        self.move(int(at.x() - self.m["ox"] * self.s), int(at.y() - self.m["oy"] * self.s))
+        ox = self.m["w"] - self.m["ox"] if self.flip else self.m["ox"]
+        x, y = at.x() - ox * self.s, at.y() - self.m["oy"] * self.s
+        mv = self.m.get("move")
+        if mv:                                        # it travels: a fireball flying off
+            secs = time.monotonic() - self.t0
+            x += float(mv[0]) * secs * self.s * (-1 if self.flip else 1)
+            y += float(mv[1]) * secs * self.s
+        self.move(int(x), int(y))
         return True
 
     def step(self):
@@ -112,25 +161,34 @@ class Effect(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform, False)        # pixel art: big square pixels
+        if self.flip:
+            p.translate(self.width(), 0)
+            p.scale(-1, 1)
         p.drawImage(self.rect(), self.img, frame_rect(self.m, self.i))
 
 
 class Effects:
     """Plays them over a buddy. head/feet/middle: functions giving those points on the screen (None while he's hidden)."""
 
-    def __init__(self, anchors, scale, enabled=lambda: True):
-        self.anchors, self.scale, self.enabled = anchors, scale, enabled
+    def __init__(self, anchors, scale, enabled=lambda: True, facing=lambda: 1):
+        self.anchors, self.scale, self.enabled, self.facing = anchors, scale, enabled, facing
         self.playing = {}
 
     def play(self, name, secs=None):
         """Show it; a loop (hearts, sleep, dizzy, halo) goes on for secs. True if it's showing."""
-        m = info().get(name)
+        m = find(name)
         if not m or not self.enabled() or sheet(name) is None:
             return False
-        kind = WHERE.get(name, "feet")
-        fn = self.anchors[kind]
+        kind = m.get("where") or WHERE.get(name, "feet")
+        cell = m.get("cell")
+        if cell and "cell" in self.anchors:
+            fn = lambda c=self.anchors["cell"], x=float(cell[0]), y=float(cell[1]): c(x, y)      # noqa: E731
+            kind = "cell"
+        else:
+            fn = self.anchors.get(kind) or self.anchors["feet"]
         if fn() is None:
             return False
+        flip = bool(m.get("flip")) and self.facing() < 0
         if kind == "head" and m.get("actor"):        # drawn round a taller character: down to his head
             s, k = self.scale(), STOCK_H
 
@@ -140,7 +198,7 @@ class Effects:
         else:
             where = fn
         self.stop(name)
-        fx = Effect(name, self.scale(), where, secs)
+        fx = Effect(name, self.scale(), where, secs, flip)
         fx.destroyed.connect(lambda *_: self.playing.pop(name, None) if self.playing.get(name) is fx else None)
         self.playing[name] = fx
         fx.show()

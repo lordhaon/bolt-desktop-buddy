@@ -1,0 +1,130 @@
+{
+ "breath": {
+  "id": "fire/fire-breath",
+  "name": "Fire breath",
+  "w": 148,
+  "h": 102,
+  "n": 45,
+  "fps": 30,
+  "loop": true,
+  "ox": 12,
+  "oy": 66,
+  "actor": false,
+  "cols": 6,
+  "cell": [
+   16.5,
+   9
+  ],
+  "flip": true
+ },
+ "fireball": {
+  "id": "fire/fireball",
+  "name": "Fireball",
+  "w": 118,
+  "h": 56,
+  "n": 36,
+  "fps": 30,
+  "loop": true,
+  "ox": 94,
+  "oy": 28,
+  "actor": false,
+  "cols": 5,
+  "cell": [
+   17,
+   8
+  ],
+  "flip": true,
+  "move": [
+   150,
+   0
+  ]
+ },
+ "ring": {
+  "id": "fire/fire-ring",
+  "name": "Fire ring",
+  "w": 202,
+  "h": 108,
+  "n": 118,
+  "fps": 30,
+  "loop": false,
+  "ox": 101,
+  "oy": 72,
+  "actor": true,
+  "cols": 8,
+  "where": "feet"
+ },
+ "tornado": {
+  "id": "fire/fire-tornado",
+  "name": "Fire tornado",
+  "w": 102,
+  "h": 143,
+  "n": 60,
+  "fps": 30,
+  "loop": true,
+  "ox": 51,
+  "oy": 130,
+  "actor": false,
+  "cols": 10,
+  "where": "feet"
+ },
+ "meteor": {
+  "id": "fire/meteor",
+  "name": "Meteor",
+  "w": 256,
+  "h": 223,
+  "n": 151,
+  "fps": 30,
+  "loop": false,
+  "ox": 146,
+  "oy": 199,
+  "actor": false,
+  "cols": 12,
+  "cell": [
+   30,
+   21.5
+  ],
+  "flip": true
+ },
+ "blaze": {
+  "id": "status/burning",
+  "name": "Burning",
+  "w": 43,
+  "h": 66,
+  "n": 72,
+  "fps": 30,
+  "loop": true,
+  "ox": 21,
+  "oy": 63,
+  "actor": true,
+  "cols": 11,
+  "where": "feet"
+ },
+ "pillar": {
+  "id": "fire/flame-pillar",
+  "name": "Flame pillar",
+  "w": 169,
+  "h": 237,
+  "n": 151,
+  "fps": 30,
+  "loop": false,
+  "ox": 84,
+  "oy": 213,
+  "actor": false,
+  "cols": 15,
+  "where": "feet"
+ },
+ "portal": {
+  "id": "arcane/portal",
+  "name": "Portal",
+  "w": 152,
+  "h": 116,
+  "n": 72,
+  "fps": 30,
+  "loop": true,
+  "ox": 76,
+  "oy": 106,
+  "actor": false,
+  "cols": 8,
+  "where": "feet"
+ }
+}

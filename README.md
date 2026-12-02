@@ -123,6 +123,12 @@ come from [pixelfx](https://github.com/patch-gg/pixelfx) by Patch and Hugo Dupre
 lantern ghost). Add one in Menu → Skills → Add a plugin, then pick it in Customize. Each one is a single file you can copy and
 redraw: `ROWS` is the picture, one letter per cell, and `PALETTES` are its colours.
 
+**Emberwing** ([`buddies/emberwing`](buddies/emberwing)) is a bigger buddy plugin: an original fire dragon who comes with his own
+**Dragonfire theme** (ember panels, a dragon's-lair app menu, fiery portals) and **fire powers**. Say "breathe fire",
+"fireball", "fire ring", "fire tornado", "meteor", "power up", "flame pillar" or "fire portal". He's drawn in code with
+[pixelfx](https://github.com/patch-gg/pixelfx)'s painter, and his powers are baked from its fire effects. Its README shows how to
+redraw him. Zip the folder to add it.
+
 Your choices are saved in `config.json` under `look` (for example `{"animal": "axolotl", "color": "pink"}`). An older look with no `animal` stays a robot.
 
 Friends see your buddy too. A friend's axolotl comes through the portal as an axolotl.

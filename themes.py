@@ -21,9 +21,58 @@ CHOICES = {"auto": "✨ Match buddy", "tech": "⚙ Tech", "forest": "🍃 Enchan
            "mushroom": "🍄 Mushroom", "ocean": "🌊 Ocean", "galaxy": "🌌 Galaxy"}
 
 
-def resolve(choice, is_pet):
+BUILT_IN = tuple(k for k in CHOICES if k != "auto")
+PLUGIN = {}       # themes plugins added: name -> what add() was given (its painting hooks)
+BUDDY = {}        # a buddy (look "animal") -> the theme "Match buddy" picks for it
+
+
+def resolve(choice, is_pet, animal=None):
     choice = choice if choice in CHOICES else "auto"
-    return ("forest" if is_pet else "tech") if choice == "auto" else choice
+    if choice != "auto":
+        return choice
+    return BUDDY.get(animal) or ("forest" if is_pet else "tech")
+
+
+def like(name):
+    """A built-in theme to show where a plugin's can't be (friends, a phone without it): the one it says it's most like."""
+    return PLUGIN[name].get("like", "tech") if name in PLUGIN else name
+
+
+def add(name, spec):
+    """A theme from a plugin (ctx.add_theme, see PLUGINS.md). spec: label, colors (21 colours, the same roles as _ROLES), panel,
+    scene (3), glows (5), portal, like, buddies (looks it matches), and painting hooks: ground, motes, corners, sprig, bit, sprout."""
+    if not isinstance(name, str) or not name.isidentifier() or name in BUILT_IN or name == "auto":
+        raise ValueError(f"a theme can't be called {name!r}")
+    cols = str(spec["colors"]).split()
+    if len(cols) != len(_ROLES) or not all(_HEX.fullmatch(c) for c in cols):
+        raise ValueError(f"colors needs {len(_ROLES)} colours like #1a0e10, in the same order as the built-in themes")
+    panel = {**PANEL["tech"], **dict(spec.get("panel") or {})}
+    portal = {**PORTAL["tech"], **dict(spec.get("portal") or {})}
+    scene, glows = tuple(spec.get("scene") or SCENES["mushroom"]), tuple(spec.get("glows") or GLOWS["mushroom"])
+    if len(scene) != 3 or len(glows) != 5:
+        raise ValueError("scene needs 3 colours and glows 5")
+    CHOICES[name] = str(spec.get("label") or name.title())[:30]
+    MAPS[name] = _palette(" ".join(c.lower() for c in cols))
+    PANEL[name], PORTAL[name], SCENES[name], GLOWS[name] = panel, portal, scene, glows
+    PLUGIN[name] = dict(spec, like=spec.get("like") if spec.get("like") in BUILT_IN else "mushroom")
+    for kind in spec.get("buddies") or ():
+        BUDDY[kind] = name
+
+
+def remove(name):
+    if name not in PLUGIN:
+        return
+    for d in (CHOICES, MAPS, PANEL, PORTAL, SCENES, GLOWS, PLUGIN):
+        d.pop(name, None)
+    for k in [k for k, v in BUDDY.items() if v == name]:
+        BUDDY.pop(k)
+    if _state["name"] == name:
+        set_theme("tech")
+
+
+def _hook(theme, what):
+    fn = PLUGIN.get(theme, {}).get(what)
+    return fn if callable(fn) else None
 
 
 # ---------------------------------------------------------------- colours
@@ -278,6 +327,8 @@ def moon(p, x, y, r, color="#ffe9b0"):
 
 def bit(p, theme, x, y, size, angle, k):
     """One small piece of a theme, like a leaf of the forest."""
+    if _hook(theme, "bit"):
+        return _hook(theme, "bit")(p, x, y, size, angle, k)
     if theme == "mushroom":
         p.save()
         p.translate(x, y)
@@ -294,6 +345,8 @@ def bit(p, theme, x, y, size, angle, k):
 
 def sprout(p, theme, x, y, size, k):
     """Something standing on the ground: a mushroom, a shell, a little planet."""
+    if _hook(theme, "sprout"):
+        return _hook(theme, "sprout")(p, x, y, size, k)
     if theme == "ocean":
         shell(p, x, y, size, ("#ff9d85", "#ffd9a8", "#f7a8c4")[k % 3]) if k % 2 == 0 else weed(p, x, y, size * 1.6, "#3fae7a")
     elif theme == "galaxy":
@@ -305,6 +358,8 @@ def sprout(p, theme, x, y, size, k):
 def sprig(p, w):
     """On the corner of a speech bubble."""
     name = _state["name"]
+    if _hook(name, "sprig"):
+        return _hook(name, "sprig")(p, w)
     if name == "mushroom":
         mushroom(p, 8, 12, 10, CAPS[0])
         mushroom(p, 16, 11, 6, CAPS[1])
@@ -419,6 +474,8 @@ SCENES = {"mushroom": ("#3f2426", "#2b1719", "#3a2418"), "ocean": ("#125060", "#
 
 def _ground(p, r, theme, t):
     """What's along the bottom of a panel."""
+    if _hook(theme, "ground"):
+        return _hook(theme, "ground")(p, r, t)
     n = max(4, int(r.width() / 40))
     if theme == "mushroom":
         p.setPen(Qt.NoPen)
@@ -471,6 +528,8 @@ def backdrop(p, rect, t=0):
 
 def _motes(p, r, theme, t, flies):
     """What drifts about: spores, bubbles, twinkling stars."""
+    if _hook(theme, "motes"):
+        return _hook(theme, "motes")(p, r, t, flies)
     if flies is None:
         rnd = random.Random(int(r.width() * 7 + r.height()))
         flies = [[rnd.random(), rnd.random(), rnd.uniform(0, 6.3), 1.0] for _ in range(8)]
@@ -499,6 +558,8 @@ def _motes(p, r, theme, t, flies):
 
 
 def _corners(p, r, theme, size, top_only=False):
+    if _hook(theme, "corners"):
+        return _hook(theme, "corners")(p, r, size, top_only)
     left, top, right, bottom = r.left(), r.top(), r.right(), r.bottom()
     if theme == "mushroom":
         if not top_only:

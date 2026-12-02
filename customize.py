@@ -280,7 +280,7 @@ class CustomizeWindow(QWidget):
         return b.property("key") if b else "auto"
 
     def resolved_theme(self):
-        return themes.resolve(self.theme_choice(), not is_robot(self.look()))
+        return themes.resolve(self.theme_choice(), not is_robot(self.look()), self.look().get("animal"))
 
     def randomize(self):
         if "animal" in self.groups:

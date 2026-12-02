@@ -62,7 +62,15 @@ class SharingMixin:
 
     def _my_profile(self):
         return {"name": self.cfg.get("name", "Bolt"), "look": self._norm_look(self.cfg.get("look")),
-                "theme": self.cfg.get("theme", "auto"), "personality": self.cfg.get("personality", "")}
+                "theme": self._sync_theme(), "personality": self.cfg.get("personality", "")}
+
+    def _sync_theme(self):
+        """A plugin's theme (themes.add) goes to the phone as the built-in one it's most like."""
+        import themes
+        t = self.cfg.get("theme", "auto")
+        if t == "auto":                  # "Match buddy" with a plugin buddy that brings its own theme
+            t = themes.BUDDY.get((self.cfg.get("look") or {}).get("animal"), "auto")
+        return themes.like(t)
 
     def _save_sync(self):
         r = sync_core.rev(self.sync_state)
@@ -127,6 +135,8 @@ class SharingMixin:
         self.reminders = merged
         mine, changed = self._my_profile(), {}
         for k, v in sync_core.values(self.sync_state).items():
+            if k == "theme" and sync_core.clean_value(k, mine[k]) is None:
+                continue                 # a plugin's theme that isn't loaded right now: keep it
             if (self._norm_look(v) if k == "look" else v) != sync_core.clean_value(k, mine[k]):
                 changed[k] = v
         if changed:

@@ -137,6 +137,7 @@ class Plugins:
     def __init__(self, manager, context, marker):
         self.m, self.context, self.marker = manager, context, Path(marker)
         self.wraps, self.stops, self.running, self.trouble = Wraps(), {}, {}, {}
+        self.undo = {}                                 # plugin -> what to run when it stops (take out its theme, effects...)
         self.started = self.saying = False
         self._q = queue.Queue(maxsize=500)
         self._load_lock = threading.Lock()
@@ -210,6 +211,14 @@ class Plugins:
                 fn(self.context(sk))
             except Exception as e:
                 print(f"plugin {key}: on_unload failed:", e)
+        for undo in reversed(self.undo.pop(key, [])):
+            try:
+                undo()
+            except Exception as e:
+                print(f"plugin {key}: couldn't tidy up:", e)
+
+    def on_stop(self, key, fn):
+        self.undo.setdefault(key, []).append(fn)
 
     def stop_all(self):
         for key in list(self.running):

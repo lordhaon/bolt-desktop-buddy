@@ -21,6 +21,21 @@ records which pixelfx effect each one is:
 | `dizzy` | `status/confused` |
 | `halo` | `holy/halo` |
 
+The **Emberwing** plugin ([`buddies/emberwing`](buddies/emberwing)) is an original dragon. He's drawn with pixelfx's painter
+(`src/core`). His powers are pixelfx effects, recoloured and cut to size into `buddies/emberwing/effects/` by
+`buddies/emberwing/src/bake.mjs`:
+
+| Emberwing power | pixelfx effect |
+| --- | --- |
+| `breath` | `fire/fire-breath` |
+| `fireball` | `fire/fireball` |
+| `ring` | `fire/fire-ring` |
+| `tornado` | `fire/fire-tornado` |
+| `meteor` | `fire/meteor` |
+| `blaze` | `status/burning` |
+| `pillar` | `fire/flame-pillar` |
+| `portal` | `arcane/portal` (in pixelfx's fire palette) |
+
 pixelfx is under the MIT License (full text in [`effects/LICENSE-pixelfx.txt`](effects/LICENSE-pixelfx.txt)):
 
     Copyright (c) 2026 Patch

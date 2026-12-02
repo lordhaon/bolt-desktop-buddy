@@ -701,7 +701,11 @@ class BotLink(QObject):
 
     def my_theme(self):
         """Our portal / panel theme as friends should see it, one of THEMES ("auto" follows the buddy)."""
+        import themes
         t = self.cfg.get("theme", "auto")
+        if t == "auto":
+            t = themes.BUDDY.get((self.cfg.get("look") or {}).get("animal"), "auto")
+        t = themes.like(t)                        # a plugin's theme: friends see the built-in one it's most like
         if t in THEMES:
             return t
         return "tech" if is_robot(self.cfg.get("look")) else "forest"

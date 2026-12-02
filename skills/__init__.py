@@ -130,12 +130,46 @@ class SkillContext:
             self.on_ui(lambda: fn("event", name=ev, why=why))
 
     def effect(self, name, secs=None):
-        """Play a pixel effect over him: confetti, poof, zap, hearts, sleep, alert, sparkle, dizzy or halo (fx.py).
-        Loops (hearts, sleep, dizzy, halo) go on for secs. Safe from any thread. Off if he's hidden or effects are off."""
+        """Play a pixel effect over him: confetti, poof, zap, hearts, sleep, alert, sparkle, dizzy or halo (fx.py), or one of
+        this plugin's own (ctx.add_effects). Loops go on for secs. Safe from any thread. Off if he's hidden or effects are off."""
         import fx
-        if name not in fx.names():
+        mine = f"{self._skill.key}.{name}"
+        if fx.known(mine):
+            name = mine
+        elif name not in fx.names():
             raise ValueError(f"ctx.effect: no effect called {name!r} (there's {', '.join(fx.names())})")
         self.on_ui(lambda: self.bot.effect(name, secs))
+
+    def add_effects(self, folder):
+        """This plugin's own effects: a folder with effects.json and a PNG sprite sheet for each (the same layout as Bolt's
+        effects/ folder; buddies/emberwing bakes its from pixelfx). Then ctx.effect("name") plays one. Gone when it stops."""
+        import fx
+        key = self._skill.key
+        names = fx.register(key, folder)
+        self._m.plugins.on_stop(key, lambda: fx.unregister(key))
+        return names
+
+    def add_theme(self, name, spec):
+        """A theme for the panels, menus, cards and portals (see PLUGINS.md). It shows up in Customize, and "Match buddy" picks it
+        for the buddies in spec["buddies"]. Gone when the plugin stops."""
+        import apps, themes
+
+        def go():
+            themes.add(name, spec)
+            if spec.get("menu"):
+                apps.THEMES[name] = apps._menu_theme(**spec["menu"])
+            if callable(getattr(self.bot, "apply_theme", None)):
+                self.bot.apply_theme()
+
+        def undo():
+            def gone():
+                themes.remove(name)
+                apps.THEMES.pop(name, None)
+                if callable(getattr(self.bot, "apply_theme", None)):
+                    self.bot.apply_theme()
+            self.call_ui(gone)
+        self.call_ui(go)
+        self._m.plugins.on_stop(self._skill.key, undo)
 
     def after(self, secs, fn):
         self._m.plugins.every(self._skill.key, secs, fn, once=True)

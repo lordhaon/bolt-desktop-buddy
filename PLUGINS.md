@@ -87,7 +87,51 @@ All optional. A plugin that only uses hooks can leave out `PATTERN` and `run`.
 | `ctx.bot` | Bolt himself. His methods can change between versions, so use the things above where they do the job |
 | `ctx.wrap(name, fn, target=None)` | change what one of Bolt's methods does, from `on_load` |
 | `ctx.effect(name, secs=None)` | play a pixel effect over him: `confetti`, `poof`, `zap`, `hearts`, `sleep`, `alert`, `sparkle`, `dizzy` or `halo`. The looping ones (hearts, sleep, dizzy, halo) go on for `secs`. Nothing shows if he's hidden or effects are turned off. Any thread. (From [pixelfx](https://github.com/patch-gg/pixelfx), MIT: THIRD_PARTY.md) |
+| `ctx.add_effects(folder)` | the plugin's own pixel effects: a folder with `effects.json` and a PNG sprite sheet for each (see *Your own effects and themes* below). Then `ctx.effect("name")` plays one. Gone when it stops. Bolt 2.5.0 |
+| `ctx.add_theme(name, spec)` | a theme for the panels, menus, cards and portals, listed in Customize (see below). Gone when it stops. Bolt 2.5.0 |
 | `ctx.fire(name, text="")` | something happened (like `"dm"`): routines set to start on `"<plugin>:<name>"` start. `name` is letters, numbers and `_`; `text` is a short note shown with it (never run as a step). Any thread. Check `getattr(ctx, "fire", None)` to work on older Bolts |
+
+### Your own effects and themes
+
+[`buddies/emberwing`](buddies/emberwing) does both: a dragon with fire powers baked from
+[pixelfx](https://github.com/patch-gg/pixelfx), and a Dragonfire theme. Copy from it.
+
+**Effects.** `effects.json` has one entry per effect, and each has a sprite sheet `<name>.png` next to it:
+
+| Field | What it is |
+| --- | --- |
+| `w`, `h`, `n`, `cols`, `fps` | the frame size, how many frames, how many across the sheet, frames a second |
+| `loop` | true if it repeats (then `ctx.effect(name, secs)` keeps it going for `secs`) |
+| `ox`, `oy` | the point in a frame that sits on him |
+| `where` | `"feet"`, `"middle"` or `"head"` |
+| `cell` | `[x, y]` on his 18×22 grid instead (as he faces right) |
+| `flip` | turn it round when he faces left |
+| `move` | `[x, y]`: it travels this many effect pixels a second (a fireball) |
+
+Effects are drawn at the same pixel size as Bolt's own, where pixelfx's 38-pixel stock character is as tall as he is.
+
+**Themes.** `ctx.add_theme("dragonfire", spec)`, where `spec` has:
+
+- `label`, the name shown in Customize.
+- `colors`, 21 colours in the same order as the built-in themes (`themes._ROLES`): backgrounds, borders, accents, text,
+  buttons.
+- `panel`, the speech bubble and panel colours (`border`, `accent`, `text`, `muted`, `name_color`, `bubble`, `bubble_text`,
+  `bubble_line`).
+- `scene`, 3 colours, and `glows`, 5 colours.
+- `portal`, how portals look: `glow`, `hole`, `rings`, `rim` and `spark`.
+- `menu`, the app menu: `border`, `search`, `text`, `muted`, `hover`, `press`, plus the words `title`, `prompt`, `typed`,
+  `empty` and `footer`.
+- `like`, the built-in theme friends and phones see instead.
+- `buddies`, the looks (`"animal"`) that "Match buddy" picks it for.
+- Optionally, painting hooks that take a QPainter, to replace the built-in decorations:
+  - `ground(p, rect, t)`
+  - `motes(p, rect, t, flies)`
+  - `corners(p, rect, size, top_only)`
+  - `sprig(p, w)`
+  - `bit(p, x, y, size, angle, k)`
+  - `sprout(p, x, y, size, k)`
+
+Phones only have the built-in themes and effects. There, a plugin theme shows as its `like` theme, and its effects don't play.
 
 ### Routine actions
 
