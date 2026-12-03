@@ -73,4 +73,70 @@ class RoutinesTest {
             assertEquals(t, id, Routines.called(t, list, "Bolt")?.id)
         for (t in listOf("how does work go", "run a mile", "I'm going to work", "work out")) assertNull(t, Routines.called(t, list, "Bolt"))
     }
+
+    @Test fun newStepsSaveAndCheck() {
+        val steps = listOf(Step("ask", "turn on the lights"), Step("wait", "30"), Step("routine", "b", n = "Movie"), Step("url", "https://example.com/x"),
+            Step("webhook", "http://ha.local:8123/api/webhook/abc", p = "POST", b = "{\"a\":1}"), Step("show", "Stretch!"), Step("ringer", "vibrate"), Step("volume", "30"))
+        val r = Routine("a", "Morning", steps, at = "time", t = 7 * 60 + 15, days = "1111100", quiet = true)
+        assertEquals(r, Routine.parse(JSONObject(r.json().toString())))
+        val bad = """[{"k":"wait","v":"0"},{"k":"wait","v":"601"},{"k":"url","v":"javascript:alert(1)"},{"k":"webhook","v":"https://x","p":"PUT"},
+            {"k":"ringer","v":"loud"},{"k":"volume","v":"101"},{"k":"ask","v":" "},{"k":"routine"},{"k":"url","v":"file:///sdcard/x"}]"""
+        assertEquals(emptyList<Step>(), Routine.parse(JSONObject("""{"id":"x","name":"a","steps":$bad}"""))!!.steps)
+        assertEquals("⏳ Wait 30 seconds", Step("wait", "30").label { "" }); assertEquals("⏳ Wait 2 minutes", Step("wait", "120").label { "" })
+        val odd = Routine.parse(JSONObject("""{"id":"x","name":"a","at":"every","every":1,"t":5000}"""))!!
+        assertEquals(5, odd.every); assertEquals(1439, odd.t); assertEquals("every", odd.at)
+        for (k in Routine.EVENTS) assertEquals(k, Routine.parse(JSONObject("""{"id":"x","name":"a","at":"$k"}"""))!!.at)
+    }
+
+    @Test fun atATime() {
+        val r = Routine("a", "Morning", at = "time", t = 7 * 60 + 30, days = "1111100")
+        val saved = at(0, 6).timeInMillis                                       // Monday 6:00
+        assertFalse("not yet", Routines.clockDue(r, saved, at(0, 7, 29)))
+        assertTrue(Routines.clockDue(r, saved, at(0, 7, 30)))
+        assertTrue("asleep until 8", Routines.clockDue(r, saved, at(0, 8, 0)))
+        assertFalse("too late: over an hour", Routines.clockDue(r, saved, at(0, 8, 31)))
+        assertFalse("already ran", Routines.clockDue(r, at(0, 7, 30).timeInMillis, at(0, 7, 45)))
+        assertFalse("saved after its time", Routines.clockDue(r, at(0, 9).timeInMillis, at(0, 10)))
+        assertTrue("the next day", Routines.clockDue(r, at(0, 7, 30).timeInMillis, at(1, 7, 31)))
+        assertFalse("Saturday", Routines.clockDue(r, at(4, 7, 30).timeInMillis, at(5, 7, 31)))
+        assertFalse("off", Routines.clockDue(r.copy(on = false), saved, at(0, 7, 30)))
+        assertEquals(at(0, 7, 30).timeInMillis, Routines.nextWake(r, saved, at(0, 6)))
+        assertEquals("Friday after, Monday", at(7, 7, 30).timeInMillis, Routines.nextWake(r, saved, at(4, 8)))
+        assertFalse("a place can't start it", Routines.shouldRun(r, false, false, 0, at(0, 8)))
+    }
+
+    @Test fun everySoOften() {
+        val r = Routine("a", "Water", at = "every", every = 30, from = 9 * 60, to = 17 * 60)
+        val last = at(0, 9).timeInMillis
+        assertFalse(Routines.clockDue(r, last, at(0, 9, 29))); assertTrue(Routines.clockDue(r, last, at(0, 9, 30)))
+        assertFalse("after hours", Routines.clockDue(r, at(0, 16, 50).timeInMillis, at(0, 17, 20)))
+        assertFalse("never ran: it waits", Routines.clockDue(r, 0, at(0, 12)))
+        assertEquals(at(0, 9, 30).timeInMillis, Routines.nextWake(r, last, at(0, 9, 5)))
+        assertEquals("after hours: look again in a while", at(0, 17, 35).timeInMillis, Routines.nextWake(r, at(0, 16, 50).timeInMillis, at(0, 17, 20)))
+    }
+
+    @Test fun thingsHappening() {
+        val r = Routine("a", "Charge", at = "plug", days = "1111111", from = 21 * 60, to = 6 * 60)
+        assertTrue(Routines.eventRuns(r, "plug", "", 0, at(0, 22)))
+        assertFalse("unplugged", Routines.eventRuns(r, "unplug", "", 0, at(0, 22)))
+        assertFalse("daytime", Routines.eventRuns(r, "plug", "", 0, at(0, 12)))
+        assertFalse("a wobbly charger", Routines.eventRuns(r, "plug", "", at(0, 21, 58).timeInMillis, at(0, 22)))
+        val pc = Routine("p", "PC on", at = "pcon", sig = "f1")
+        assertTrue(Routines.eventRuns(pc, "pcon", "f1", 0, at(0, 8))); assertFalse("another PC", Routines.eventRuns(pc, "pcon", "f2", 0, at(0, 8)))
+        val s = Routine("s", "Start", at = "start")
+        assertTrue("starting again soon after", Routines.eventRuns(s, "start", "", at(0, 7, 59).timeInMillis, at(0, 8)))
+        assertTrue(pc.needsBolt); assertFalse(Routine("t", "T", at = "time").needsBolt); assertFalse(Routine("b", "B", at = "bt").needsBolt)
+    }
+
+    @Test fun routinesInRoutines() {
+        val a = Routine("a", "A", listOf(Step("say", "1"), Step("routine", "b", n = "B"), Step("say", "4")))
+        val b = Routine("b", "B", listOf(Step("say", "2"), Step("routine", "c", n = "C")))
+        val c = Routine("c", "C", listOf(Step("say", "3"), Step("routine", "a", n = "A")))
+        val list = listOf(a, b, c)
+        assertEquals(listOf("1", "2", "3", "", "4"), Routines.expand(a, list).map { it.v.takeIf { _ -> it.k == "say" } ?: "" })
+        assertEquals("a loop is left as it is", "a", Routines.expand(a, list)[3].v)
+        assertEquals(listOf(Step("routine", "gone", n = "X")), Routines.expand(Routine("z", "Z", listOf(Step("routine", "gone", n = "X"))), list))
+        val deep = (0..5).map { Routine("d$it", "D$it", listOf(Step("say", "$it"), Step("routine", "d${it + 1}", n = "D${it + 1}"))) }
+        assertEquals(listOf("0", "1", "2", "d3"), Routines.expand(deep[0], deep).map { it.v })
+    }
 }

@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- only for a routine that puts the phone on silent; Android asks in its own settings -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- "what's the weather": roughly where the phone is, only when asked -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- routines that start when you arrive somewhere or leave: asked for only when you make one -->

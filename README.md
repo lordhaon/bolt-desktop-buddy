@@ -413,11 +413,24 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   - Everything the chat box does works: questions, reminders, messages to bot friends, your PC's skills. It doesn't read your screen, the microphone is only on while the voice chat is open, and a locked phone asks you to unlock first.
 - **Nearby signals (📡):** long-press Bolt → **Nearby signals**, or ask "what Wi-Fi is nearby". It lists the Wi-Fi and Bluetooth around you with their strength, your paired devices and their battery.
   Tap one to start a routine with it, see a live strength meter (for finding a lost device), pair, connect (Android's own panel does that), or make your own device beep if it knows how (many key finders do).
-- **Routines on the phone (📋):** several things in one go, started by name, or when you **arrive** somewhere or **leave** (with days and hours if you like).
+- **Routines on the phone (📋):** several things in one go, started by name, or by themselves (with days and hours if you like, and **Quietly** to show them without saying them):
+  - **At a time** (like 7:30 AM on weekdays) or **every so often** (every 15 minutes to every day, within the hours you pick). These work even when Bolt isn't running, because Android wakes him. Android batches these wake-ups, so one can be a few minutes late. A time missed while the phone was off still runs once if it's back within an hour.
+  - When you **arrive** somewhere or **leave**.
+  - When you **unlock** the phone or its **screen goes off**, **plug in** or **unplug** the charger, when **Bolt starts**, or when **your PC comes on** or **goes away**. These need Bolt running. Each one waits 5 minutes before it can start the same routine again. "Goes away" waits until the PC has been gone 3 minutes.
   - They can also start when you **connect to** or **disconnect from** a Wi-Fi network or a paired Bluetooth device (your car, earbuds, a speaker), or when one **comes in range** or **goes out of range**.
     Bolt has to be running for Wi-Fi and for anything in range; Bluetooth connections work either way. In range can take a few minutes to notice. Phones, watches and some tags keep changing their Bluetooth address, so they can't be watched for.
     A network's name or a device's address can be copied by someone else, so don't start anything private with one. What's used stays on the phone.
-  - Steps: say something, the weather, today's reminders, message a bot friend, open an app on the phone, or do something on a PC: run one of its routines or ticked scripts, or open its shortcuts and apps.
+  - Steps:
+    - say something, or show it without saying it;
+    - the weather, or today's reminders;
+    - message a bot friend;
+    - open an app or a website on the phone;
+    - call a webhook (GET, or POST with what you write);
+    - set the ringer (sound, vibrate or silent) or the media volume;
+    - wait (up to 10 minutes), or run another routine (up to 3 deep);
+    - do something on a PC: run one of its routines or ticked scripts, or open its shortcuts and apps.
+  - **Anything you'd ask him** is a step too: "remind me in an hour to stretch", "do a backflip", "will it rain today", "tell Sam I'm on my way". The phone does those itself. Anything else goes to your PC's skills, the same way the chat box asks it (lights, music, volume, Home Assistant…), so the PC's rules for phones apply.
+  - Silent, or changing the ringer while Do Not Disturb is on, needs Android's **Do Not Disturb access** for Bolt. Adding that step offers to open the setting.
   - **On that PC** (home or work, with its own Bolt, paired with the phone): Bot friends… → pick the phone → tick **This is my own device** and **Let it start things here** (off to begin with). Only names of things already on the PC are sent, so the phone can't send commands. If the PC can't be reached when you arrive, the phone keeps trying for 20 minutes.
   - Places need location **Allow all the time**. They're watched by Android and stay on the phone (an address you type is looked up by Android). Arriving can take a few minutes to be noticed. You have to leave and come back for "arrive" to start if you were already there. The code: `Routines.kt`, `RoutinesActivity.kt`, and `/run` in `asking.py`.
 - **Weather on the phone:** "what's the weather", "will it rain tomorrow", "weather in Tifton Georgia", "weather 31793". The phone looks it up itself (`Weather.kt`, Open-Meteo), so it works away from your PC. For "here" it can use the phone's rough location: Android asks the first time, and it's a tick box in **Settings → Extras**. Say no and it uses the first city you give it.

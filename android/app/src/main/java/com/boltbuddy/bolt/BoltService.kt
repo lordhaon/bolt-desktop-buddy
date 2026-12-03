@@ -178,6 +178,7 @@ class BoltService : Service() {
     private val reminderRunnable = object : Runnable {
         override fun run() {
             checkReminders()
+            try { Routines.tick(this@BoltService) } catch (_: Exception) {}
             main.postDelayed(this, 1000)
         }
     }
@@ -193,6 +194,15 @@ class BoltService : Service() {
             if (!floating) return
             main.removeCallbacks(tickRunnable)
             if (screenOn) main.post(tickRunnable)
+        }
+    }
+
+    /** Unlocking, the screen going off, and the charger: routines can start with them. */
+    private val routineEvents = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val kind = when (i.action) { Intent.ACTION_USER_PRESENT -> "unlock"; Intent.ACTION_SCREEN_OFF -> "lock"
+                Intent.ACTION_POWER_CONNECTED -> "plug"; Intent.ACTION_POWER_DISCONNECTED -> "unplug"; else -> return }
+            try { Routines.event(this@BoltService, kind) } catch (_: Exception) {}
         }
     }
 
@@ -217,6 +227,9 @@ class BoltService : Service() {
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
         })
+        registerReceiver(routineEvents, IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
+        })
         screenOn = (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
         nextTrickTick = trickInterval()
         if (floating) main.post(tickRunnable)
@@ -226,6 +239,7 @@ class BoltService : Service() {
         try { BotLink.start(this) } catch (_: Exception) {}
         Sync.start()
         try { Routines.arm(this) } catch (_: Exception) {}
+        main.postDelayed({ try { Routines.event(this, "start") } catch (_: Exception) {} }, 5000)
         if (floating) main.postDelayed({ say(listOf("Hi! I'm ${Prefs.name}. Tap me to chat!", "${Prefs.name}, reporting for duty!",
             "Ooh, a new screen to explore!").random(), 5) }, 800)
     }
@@ -237,6 +251,7 @@ class BoltService : Service() {
         BotLink.stop()
         main.removeCallbacksAndMessages(null)
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
+        try { unregisterReceiver(routineEvents) } catch (_: Exception) {}
         stage?.let { detachStage(it) }
         if (floating) for (v in listOfNotNull(botView, bubble, card)) try { wm.removeView(v) } catch (_: Exception) {}
         effects.clear(); fxTick()

@@ -123,7 +123,8 @@ class RoutinesActivity : Activity() {
     // ------------------------------------------------------------ the list
     private fun list() {
         col.addView(label("📋 Routines", 22f, Color.WHITE, true))
-        col.addView(label("Several things in one go. Say its name, tap Run, or have it start by itself: at a place, or with a Wi-Fi network or Bluetooth device. A routine can open apps and run scripts on your PC too.", 14f, Theme.muted))
+        col.addView(label("Several things in one go. Say its name, tap Run, or have it start by itself: at a time, every so often, at a place, when you unlock or plug in the phone, " +
+            "when your PC comes on, or with a Wi-Fi network or Bluetooth device. A routine can open apps and run scripts on your PC too.", 14f, Theme.muted))
         val all = Routines.all()
         if (all.any { it.on && it.placed } && !Routines.mayWatch(this)) {
             col.addView(label("⚠ ${Prefs.name} can't tell when you arrive or leave yet.", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
@@ -137,8 +138,8 @@ class RoutinesActivity : Activity() {
             col.addView(label("⚠ Android hasn't allowed ${Prefs.name} to notice some of these signals yet.", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
             col.addView(button("Allow", true) { permissions(sigs.filter { !Signals.may(this, it) }) { Routines.arm(this); show() } })
         }
-        if (sigs.any { !it.at.startsWith("bt") } && !Prefs.running)
-            col.addView(label("⚠ ${Prefs.name} has to be running to notice Wi-Fi, or what's in range. Start him from the app.", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
+        if (all.any { it.on && it.needsBolt } && !Prefs.running)
+            col.addView(label("⚠ ${Prefs.name} has to be running to notice Wi-Fi, what's in range, unlocking, the charger or your PC. Start him from the app.", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
         if (Signals.problem.isNotEmpty() && sigs.any { it.sk == "bt" && (it.at == "see" || it.at == "gone") })
             col.addView(label("⚠ ${Signals.problem}", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
         for (r in all) {
@@ -148,7 +149,7 @@ class RoutinesActivity : Activity() {
             top.addView(label(r.name, 17f, Color.WHITE, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (r.at.isNotEmpty()) top.addView(Switch(this).apply {
                 isChecked = r.on; contentDescription = "Start by itself"
-                setOnCheckedChangeListener { _, on -> Routines.put(r.copy(on = on)); Routines.arm(this@RoutinesActivity) }
+                setOnCheckedChangeListener { _, on -> Routines.put(r.copy(on = on)); if (on && r.byClock) Routines.baseline(this@RoutinesActivity, r); Routines.arm(this@RoutinesActivity) }
             })
             c.addView(top)
             c.addView(label(whenText(r), 13f, Theme.accent))
@@ -179,11 +180,21 @@ class RoutinesActivity : Activity() {
             "bt" -> "🔵 When $n connects"
             "btoff" -> "🔵 When $n disconnects"
             "see" -> "📡 When $n is in range"
-            else -> "📡 When $n goes out of range"
+            "gone" -> "📡 When $n goes out of range"
+            "time" -> "⏰ At ${clock(r.t)}"
+            "every" -> "🔁 Every ${Routines.everyText(r.every)}"
+            "unlock" -> "🔓 When you unlock the phone"
+            "lock" -> "🔒 When the screen goes off"
+            "plug" -> "🔌 When you plug in the charger"
+            "unplug" -> "🔌 When you unplug the charger"
+            "start" -> "🚀 When ${Prefs.name} starts"
+            "pcon" -> "🖥 When ${pcName(r)} comes on"
+            else -> "🖥 When ${pcName(r)} goes away"
         }
-        return what + d +
-            if (r.from == r.to) "" else ", ${clock(r.from)} to ${clock(r.to)}"
+        return what + d + (if (r.from == r.to || r.at == "time") "" else ", ${clock(r.from)} to ${clock(r.to)}") + if (r.quiet) ", quietly" else ""
     }
+
+    private fun pcName(r: Routine) = if (r.sig.isEmpty()) "(no PC chosen)" else BotLink.friend(r.sig)?.let { Routines.friendName(r.sig) } ?: r.sigName.ifEmpty { "a PC" }
 
     // ------------------------------------------------------------ the editor
     /** What's been typed so far. */
@@ -198,10 +209,38 @@ class RoutinesActivity : Activity() {
         nameBox = EditText(this).apply { setText(r.name); hint = "e.g. Work"; setSingleLine() }.also { col.addView(it) }
 
         head("When")
-        val kinds = listOf("arrive" to "📍 I arrive", "leave" to "🚗 I leave", "" to "Only when I ask")
-        col.addView(row(*kinds.map { (k, t) -> button(t, go = r.at == k) { keep(); edit = edit!!.copy(at = k); show() } as View }.toTypedArray()))
+        fun kind(k: String, t: String, go: Boolean = r.at == k) = button(t, go) {
+            keep(); val e = edit!!
+            edit = if ((k == "pcon" || k == "pcoff") == e.byPc) e.copy(at = k) else e.copy(at = k, sig = "", sigName = "", sk = ""); show()
+        } as View
+        col.addView(row(kind("time", "⏰ At a time"), kind("every", "🔁 Every…")))
+        col.addView(row(kind("arrive", "📍 I arrive"), kind("leave", "🚗 I leave")))
+        col.addView(row(kind(if (r.at in PHONE) r.at else "unlock", "📱 The phone…", r.at in PHONE), kind(if (r.byPc) r.at else "pcon", "🖥 My PC…", r.byPc)))
         fun signal(sk: String, at: String) { keep(); val e = edit!!; edit = if (e.sk == sk && (sk == "wifi" || (e.at in RANGE) == (at in RANGE))) e.copy(at = at) else e.copy(at = at, sk = sk, sig = "", sigName = ""); show() }
         col.addView(row(button("📶 Wi-Fi", go = r.bySignal && r.sk == "wifi") { signal("wifi", "wifi") }, button("🔵 Bluetooth", go = r.bySignal && r.sk == "bt") { signal("bt", "bt") }))
+        col.addView(row(kind("", "Only when I ask")))
+        if (r.at == "time") col.addView(row(button("At ${clock(r.t)}", true) { time(r.t) { edit = edit!!.copy(t = it) } }))
+        if (r.at == "every") {
+            fun ev(m: Int) = button(if (m < 60) "$m min" else "${m / 60} h", go = r.every == m) { keep(); edit = edit!!.copy(every = m); show() } as View
+            col.addView(row(ev(15), ev(30), ev(60)))
+            col.addView(row(ev(120), ev(240), button(if (r.every in listOf(15, 30, 60, 120, 240)) "Other…" else Routines.everyText(r.every), go = r.every !in listOf(15, 30, 60, 120, 240)) {
+                ask("Every how many minutes?", "5 to 1440", r.every.toString()) { t -> t.toIntOrNull()?.let { keep(); edit = edit!!.copy(every = it.coerceIn(5, 1440)); show() } }
+            }))
+        }
+        if (r.at in PHONE) {
+            fun ph(k: String, t: String) = button(t, go = r.at == k) { keep(); edit = edit!!.copy(at = k); show() } as View
+            col.addView(row(ph("unlock", "🔓 I unlock it"), ph("lock", "🔒 Screen goes off")))
+            col.addView(row(ph("plug", "🔌 Plugged in"), ph("unplug", "🔌 Unplugged")))
+            col.addView(row(ph("start", "🚀 ${Prefs.name} starts")))
+        }
+        if (r.byPc) {
+            fun pcw(k: String, t: String) = button(t, go = r.at == k) { keep(); edit = edit!!.copy(at = k); show() } as View
+            col.addView(row(pcw("pcon", "Comes on"), pcw("pcoff", "Goes away")))
+            col.addView(label(if (r.sig.isEmpty()) "Which PC?" else pcName(r), 15f, if (r.sig.isEmpty()) Theme.muted else Color.WHITE).apply { setPadding(0, dp(8), 0, 0) })
+            col.addView(row(button("Choose…", go = r.sig.isEmpty()) { friend("Which PC?") { f -> keep(); edit = edit!!.copy(sig = f, sigName = Routines.friendName(f), sk = ""); show() } }))
+            col.addView(label("It notices your PC on the same Wi-Fi (or the PC you sync with, anywhere). \"Goes away\" waits until it's been gone a few minutes.", 13f, Theme.muted))
+        }
+        if (r.needsBolt) col.addView(label("${Prefs.name} has to be running for this one.", 13f, Theme.muted))
         if (r.bySignal) {
             val (on, off) = if (r.sk == "wifi") "wifi" to "wifioff" else "bt" to "btoff"
             col.addView(row(button("Connects", go = r.at == on) { signal(r.sk, on) }, button("Disconnects", go = r.at == off) { signal(r.sk, off) }))
@@ -216,7 +255,7 @@ class RoutinesActivity : Activity() {
             else col.addView(row(choose))
             if (range) col.addView(label("This can take a few minutes to notice. Signals can be faked, so don't start anything private with one.", 13f, Theme.muted))
         }
-        if (r.at.isNotEmpty() && !r.bySignal) {
+        if (r.byPlace) {
             if (r.lat == 0.0 && r.lon == 0.0) col.addView(label("Where? Go there and tap the first button, or find it by address.", 14f, Theme.muted))
             else {
                 placeBox = EditText(this).apply { setText(r.place); hint = "What you call it, e.g. Work"; setSingleLine() }.also { col.addView(it) }
@@ -233,10 +272,13 @@ class RoutinesActivity : Activity() {
                 if ('1' in d) { edit = edit!!.copy(days = d); show() }
             }.apply { contentDescription = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[i] } as View }.toTypedArray()))
             val hours = r.from != r.to
-            col.addView(CheckBox(this).apply { text = "Only at certain hours"; isChecked = hours
+            if (r.at != "time") col.addView(CheckBox(this).apply { text = "Only at certain hours"; isChecked = hours
                 setOnClickListener { keep(); edit = if (isChecked) edit!!.copy(from = 360, to = 720) else edit!!.copy(from = 0, to = 0); show() } })
-            if (hours) col.addView(row(button("From ${clock(r.from)}") { time(r.from) { edit = edit!!.copy(from = it) } }, button("To ${clock(r.to)}") { time(r.to) { edit = edit!!.copy(to = it) } }))
+            if (hours && r.at != "time") col.addView(row(button("From ${clock(r.from)}") { time(r.from) { edit = edit!!.copy(from = it) } }, button("To ${clock(r.to)}") { time(r.to) { edit = edit!!.copy(to = it) } }))
         }
+
+        if (r.at.isNotEmpty()) col.addView(CheckBox(this).apply { text = "Quietly (show it, don't say it)"; isChecked = r.quiet
+            setOnClickListener { keep(); edit = edit!!.copy(quiet = isChecked); show() } })
 
         head("Do this")
         if (r.steps.isEmpty()) col.addView(label("Nothing yet.", 14f, Theme.muted))
@@ -248,7 +290,7 @@ class RoutinesActivity : Activity() {
             col.addView(line)
         }
         if (r.steps.size < 15) col.addView(button("＋ Add something") { add() })
-        col.addView(label("Steps on the phone run first, in order. Steps on a PC are sent to it together.", 13f, Theme.muted))
+        col.addView(label("Steps on the phone run first, in order (a wait holds up the ones after it). Steps on a PC are sent to it together at the end.", 13f, Theme.muted))
         col.addView(row(button("Cancel") { back() }, button("💾 Save", true) { save() }).apply { setPadding(0, dp(14), 0, 0) })
     }
 
@@ -257,16 +299,76 @@ class RoutinesActivity : Activity() {
     private fun steps(f: (MutableList<Step>) -> Unit) { keep(); edit = edit!!.copy(steps = edit!!.steps.toMutableList().also(f).take(15)); show() }
 
     private fun add() {
-        val kinds = listOf("🖥 Do something on my PC", "💬 Say something", "🌤 Tell me the weather", "⏰ Read today's reminders", "✉ Message a bot friend", "📱 Open an app on this phone")
-        AlertDialog.Builder(this).setTitle("Add").setItems(kinds.toTypedArray<CharSequence>()) { _, i ->
-            when (i) {
-                0 -> friend("Which PC?") { pc(it) }
-                1 -> ask("Say what?", "Welcome to work!") { t -> steps { it.add(Step("say", t)) } }
-                2 -> steps { it.add(Step("weather")) }
-                3 -> steps { it.add(Step("reminders")) }
-                4 -> friend("Message who?") { f -> ask("Message for ${Routines.friendName(f)}", "I'm at work!") { t -> steps { it.add(Step("message", t, f)) } } }
-                5 -> apps()
+        val kinds = listOf("🗣 Anything you'd ask ${Prefs.name}" to { askStep() },
+            "🖥 Do something on my PC" to { friend("Which PC?") { pc(it) } },
+            "💬 Say something" to { ask("Say what?", "Welcome to work!") { t -> steps { it.add(Step("say", t)) } } },
+            "🔔 Show something (not out loud)" to { ask("Show what?", "Time to stretch!") { t -> steps { it.add(Step("show", t)) } } },
+            "🌤 Tell me the weather" to { steps { it.add(Step("weather")) } },
+            "⏰ Read today's reminders" to { steps { it.add(Step("reminders")) } },
+            "✉ Message a bot friend" to { friend("Message who?") { f -> ask("Message for ${Routines.friendName(f)}", "I'm at work!") { t -> steps { it.add(Step("message", t, f)) } } } },
+            "📱 Open an app on this phone" to { apps() },
+            "🌐 Open a website" to { ask("Which website?", "https://…") { t -> web(t)?.let { u -> steps { it.add(Step("url", u)) } } } },
+            "🔗 Call a webhook" to { hook() },
+            "📋 Run another routine" to { other() },
+            "⏳ Wait" to { waitStep() },
+            "🔕 Ringer: sound, vibrate or silent" to { ringerStep() },
+            "🔊 Media volume" to { ask("Media volume, 0 to 100", "30") { t -> t.trim().removeSuffix("%").toIntOrNull()?.let { v -> steps { it.add(Step("volume", v.coerceIn(0, 100).toString())) } } ?: say("A number from 0 to 100.") } })
+        AlertDialog.Builder(this).setTitle("Add").setItems(kinds.map { it.first }.toTypedArray<CharSequence>()) { _, i -> kinds[i].second() }.show()
+    }
+
+    private fun web(t: String): String? {
+        val u = if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(t)) t.trim() else "https://" + t.trim()
+        return u.takeIf { ' ' !in it && Regex("^https?://[^/\\s]+.*$", RegexOption.IGNORE_CASE).matches(it) }
+            ?: null.also { say("That doesn't look like a web address.") }
+    }
+
+    private fun askStep() {
+        val e = EditText(this).apply { hint = "turn on the office lights"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
+        AlertDialog.Builder(this).setTitle("What should I do?")
+            .setMessage("Anything you'd say to me: \"remind me in an hour to stretch\", \"do a backflip\", \"will it rain today\", \"tell Sam I'm on my way\". " +
+                "Anything else goes to your PC's skills (lights, music, Home Assistant, volume…), so it needs your PC paired in 👥 Friends.")
+            .setView(LinearLayout(this).apply { setPadding(dp(20), dp(6), dp(20), 0); addView(e, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) })
+            .setPositiveButton("Add") { _, _ -> e.text.toString().trim().take(300).let { t -> if (t.isNotEmpty()) steps { it.add(Step("ask", t)) } } }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun hook() = ask("Webhook address", "http://homeassistant.local:8123/api/webhook/…") { t ->
+        val u = web(t) ?: return@ask
+        AlertDialog.Builder(this).setTitle("How?").setItems(arrayOf<CharSequence>("GET (just call it)", "POST (send something)")) { _, i ->
+            if (i == 0) steps { it.add(Step("webhook", u, p = "GET")) }
+            else {
+                val e = EditText(this).apply { hint = "{\"from\": \"bolt\"}"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; minLines = 3 }
+                AlertDialog.Builder(this).setTitle("What to send (optional)").setView(LinearLayout(this).apply { setPadding(dp(20), dp(6), dp(20), 0)
+                    addView(e, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) })
+                    .setPositiveButton("Add") { _, _ -> steps { it.add(Step("webhook", u, p = "POST", b = e.text.toString().take(4000))) } }.setNegativeButton("Cancel", null).show()
             }
+        }.show()
+    }
+
+    private fun other() {
+        val me = edit?.id
+        val list = Routines.all().filter { it.id != me }
+        if (list.isEmpty()) return say("You don't have another routine yet.")
+        AlertDialog.Builder(this).setTitle("Run which?").setItems(list.map { it.name }.toTypedArray<CharSequence>()) { _, i ->
+            steps { it.add(Step("routine", list[i].id, n = list[i].name)) }
+        }.show()
+    }
+
+    private fun waitStep() {
+        val opts = listOf(5, 10, 30, 60, 120, 300, 600)
+        AlertDialog.Builder(this).setTitle("Wait how long?").setItems(opts.map { if (it < 60) "$it seconds" else "${it / 60} minute" + if (it == 60) "" else "s" }.toTypedArray<CharSequence>()) { _, i ->
+            steps { it.add(Step("wait", opts[i].toString())) }
+        }.show()
+    }
+
+    private fun ringerStep() {
+        val opts = listOf("normal" to "🔔 Sound on", "vibrate" to "📳 Vibrate", "silent" to "🔕 Silent")
+        AlertDialog.Builder(this).setTitle("Set the ringer to").setItems(opts.map { it.second }.toTypedArray<CharSequence>()) { _, i ->
+            steps { it.add(Step("ringer", opts[i].first)) }
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            if (!nm.isNotificationPolicyAccessGranted) AlertDialog.Builder(this).setTitle("One more step")
+                .setMessage("Android only lets an app change the ringer while Do Not Disturb is on (and put the phone on silent) if you allow it. Turn on Bolt on the next screen.")
+                .setPositiveButton("Open settings") { _, _ -> try { startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) } catch (_: Exception) {} }
+                .setNegativeButton("Not now", null).show()
         }.show()
     }
 
@@ -417,8 +519,9 @@ class RoutinesActivity : Activity() {
             r.steps.isEmpty() -> say("Add something for it to do first.")
             r.bySignal && !r.signalled -> say(if (r.sk == "wifi") "Choose the Wi-Fi first." else "Choose the Bluetooth device first.")
             r.signalled -> { saveAfter = true; permissions(listOf(r)) { saveAfter = false; finishSave() } }
-            r.at.isNotEmpty() && !r.placed -> say("Choose the place first.")
-            r.at.isEmpty() -> finishSave()
+            r.byPlace && !r.placed -> say("Choose the place first.")
+            r.byPc && r.sig.isEmpty() -> say("Choose the PC first.")
+            !r.byPlace -> finishSave()
             else -> { saveAfter = true; permissions { saveAfter = false; finishSave() } }
         }
     }
@@ -429,6 +532,8 @@ class RoutinesActivity : Activity() {
         Routines.put(r)
         edit = null
         show()
+        if (r.byClock && (old == null || old.at != r.at || old.t != r.t || old.every != r.every || old.days != r.days || !old.on)) Routines.baseline(this, r)
+        if (r.needsBolt && !Prefs.running) toast("Saved. ${Prefs.name} has to be running for it to start by itself.")
         if (r.signalled) {
             if (old == null || Signals.key(old) != Signals.key(r)) Signals.baseline(this, r, near)
             Routines.arm(this)
@@ -445,5 +550,5 @@ class RoutinesActivity : Activity() {
     }
 
     companion object { private const val REQ_FINE = 51; private const val REQ_ALWAYS = 52; private const val REQ_BT = 53; private const val REQ_PICK = 54
-        private val RANGE = listOf("see", "gone") }
+        private val RANGE = listOf("see", "gone"); private val PHONE = listOf("unlock", "lock", "plug", "unplug", "start") }
 }
