@@ -328,6 +328,11 @@ same window.
 **Make Bolt talk from Home Assistant:** in an automation, add the action *Event: fire* with event type `bolt_say` and
 data `text: The washer is done!` (add `ai: true` to let him say it in his own words). He hops and announces it.
 
+**Bolt on a View Assist screen or dashboard:** the [`view_assist`](view_assist/README.md) folder has a plugin and a
+dashboard card that put him on a wall tablet or Echo Show-style display: his look, speech bubble, chat, your upcoming
+reminders, and a box to ask him things (or say "ask Bolt …"). It goes through this same Home Assistant connection, so no
+port is opened on the PC, and asking from the screen is off until you turn it on.
+
 ## Email
 Same window, *Email* tab. Pick your provider, then enter your address and an **app password**
 (Gmail: myaccount.google.com/apppasswords; Yahoo, iCloud and AOL have the same thing in their security settings). Click **Test login**, then **Save**.
@@ -431,7 +436,8 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   - **Bolt's animation:** while the app is open, a portal opens above Bolt and he flies up to hand off or catch the parcel. Otherwise the progress shows as a notification.
     When a friend sends you something, *their* bot drops out of the portal, as it looks right now (robot or animal) and through their kind of portal (tech gate or fairy ring), hands the parcel down to Bolt, waves and goes back. Every file and message carries the sender's current look and theme, so this stays up to date when a friend switches buddies.
   - **Security:** the phone's secret key is kept in the Android Keystore.
-- The source is in `android/`. To rebuild, set `JAVA_HOME` to Android Studio's `jbr` folder, then run `gradlew assembleDebug` inside `android/`.
+- The source is in `android/`. To rebuild, set `JAVA_HOME` to Android Studio's `jbr` folder, then run `gradlew assemblePhoneDebug` inside `android/` (the APK lands in `app/build/outputs/apk/phone/debug/`).
+- **Bolt Assist** is a second app from the same code: a smart display around Bolt for a tablet or wall screen, with a big clock, reminders and timers, weather and calendar, music and Home Assistant buttons. It pairs like the phone. See [`assist/README.md`](assist/README.md).
 
 ## Sending alerts from anything
 The bot listens on `http://127.0.0.1:5005/alert` (only this PC can reach it).

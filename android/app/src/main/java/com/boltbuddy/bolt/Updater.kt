@@ -23,7 +23,7 @@ object Updater {
     private const val REPO = "lordhaon/bolt-desktop-buddy"
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
     private const val DOWNLOADS = "https://github.com/$REPO/releases/download/"
-    private const val ASSET = "Bolt.apk"
+    private val ASSET = BuildConfig.UPDATE_ASSET          // Bolt.apk, or BoltAssist.apk for Bolt Assist
     private const val MAX_BYTES = 200L shl 20
     private const val DAY = 20 * 3_600_000L
     private const val CH_UPDATE = "bolt_update"

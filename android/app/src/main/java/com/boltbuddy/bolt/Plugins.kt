@@ -18,6 +18,10 @@ object Plugins {
         /** A game: its page goes under 🎮 Games too. The plugin says so (PHONE_KIND = "game"); an older PC doesn't send that,
          *  so then one called "games" (or "... game") counts. */
         val isGame get() = if (kind.isNotEmpty()) kind == "game" else GAMEY.containsMatchIn(name) || GAMEY.containsMatchIn(key.replace('_', ' '))
+        /** Bolt Assist: a page of its own next to Reminders, Today and Home (PHONE_KIND = "display"). */
+        val isDisplay get() = kind == "display" && hasPage
+        /** Bolt Assist: a clock face drawn over his stage (PHONE_KIND = "face"). */
+        val isFace get() = kind == "face" && hasPage
     }
 
     private val GAMEY = Regex("\\bgames?\\b", RegexOption.IGNORE_CASE)
@@ -149,10 +153,11 @@ object Plugins {
     /** Nothing from outside: no scripts, pictures, fonts or requests that aren't in the page itself. */
     const val CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'"
 
-    fun wrap(html: String, colors: Map<String, String>, bot: String, saved: String): String {
+    fun wrap(html: String, colors: Map<String, String>, bot: String, saved: String, transparent: Boolean = false): String {
         // (safe inside a script: what's in it can't end it)
         fun js(s: String) = JSONObject.quote(s).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-        val css = ":root{" + colors.entries.joinToString("") { "--${it.key}:${it.value};" } + "}html{background:var(--bg);color:var(--text);font-family:sans-serif;-webkit-text-size-adjust:100%}"
+        val css = ":root{" + colors.entries.joinToString("") { "--${it.key}:${it.value};" } + "}html{background:var(--bg);color:var(--text);font-family:sans-serif;-webkit-text-size-adjust:100%}" +
+            (if (transparent) "html,body{background:transparent!important}" else "")
         val head = "<meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"$CSP\">" +
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>$css</style><script>" +
             "(function(){var n=window.BoltNative,w={},k=0,d={};try{d=JSON.parse(${js(saved)})}catch(e){}" +

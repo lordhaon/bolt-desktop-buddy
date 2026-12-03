@@ -51,7 +51,8 @@ class LinkError(msg: String) : Exception(msg)
  */
 object BotLink {
     const val UDP_PORT = 5006
-    const val TCP_PORT = 5007
+    const val TCP_PORT = 5007                          // a PC's port
+    val MY_PORT = BuildConfig.LINK_PORT                 // this app's own: 5007, or 5017 for Bolt Assist so both apps fit on one device
     const val CHUNK = 1 shl 20
     val THEMES get() = Theme.NAMES
     private const val MAX_GB = 4.0
@@ -119,7 +120,7 @@ object BotLink {
     } catch (_: Exception) { Build.MODEL }
 
     fun me(withLook: Boolean = true) = JSONObject().apply {
-        put("id", id); put("name", name); put("host", host); put("pub", pub); put("port", TCP_PORT)
+        put("id", id); put("name", name); put("host", host); put("pub", pub); put("port", MY_PORT)
         if (withLook) put("look", JSONObject(Prefs.look - "art"))
         put("theme", Theme.name())
         put("addrs", JSONArray(myIps()))
@@ -333,7 +334,7 @@ object BotLink {
         while (running) {
             if (Prefs.linkEnabled) {
                 val msg = JSONObject().apply {
-                    put("bolt", 1); put("id", id); put("name", name); put("host", host); put("port", TCP_PORT)
+                    put("bolt", 1); put("id", id); put("name", name); put("host", host); put("port", MY_PORT)
                 }.toString().toByteArray()
                 // Friends' known addresses too, so "online" works over Tailscale/VPN where broadcasts don't reach.
                 val targets = broadcastAddresses() + friends().flatMap { it.addrs + it.ip }.filter { it.isNotEmpty() }
@@ -385,7 +386,7 @@ object BotLink {
     }
 
     private fun serve() {
-        val ss = try { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(TCP_PORT)) } } catch (e: Exception) { return }
+        val ss = try { ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(MY_PORT)) } } catch (e: Exception) { return }
         server = ss
         while (running) {
             val sock = try { ss.accept() } catch (_: Exception) { if (!running) break else continue }

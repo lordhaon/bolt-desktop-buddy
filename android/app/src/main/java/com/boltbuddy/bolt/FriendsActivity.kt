@@ -70,6 +70,7 @@ class FriendsActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var pendingFid: String? = null
     private val watcher: () -> Unit = { main.post { refresh() } }
+    private var ipField: EditText? = null          // kept across refreshes, so what you type isn't wiped every 3 s
     private val ticker = object : Runnable { override fun run() { refresh(); main.postDelayed(this, 3000) } }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -84,7 +85,7 @@ class FriendsActivity : Activity() {
                 @Suppress("DEPRECATION") v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins
             }
         }
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(24)) }
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(24)); isFocusableInTouchMode = true }   // takes focus off the address box
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         Theme.dress(root)
@@ -109,8 +110,14 @@ class FriendsActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
     }
 
+    private fun letGo(v: View) {                   // done typing: hide the keyboard and let the list refresh again
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+        v.clearFocus()
+    }
+
     private fun refresh() {
         if (isFinishing) return
+        if (ipField?.hasFocus() == true) return    // typing an address: don't rebuild under the keyboard
         list.removeAllViews()
         list.addView(label("👥 Bot friends", 22f, "#ffffff", true))
         if (!BotLink.running) {
@@ -172,13 +179,18 @@ class FriendsActivity : Activity() {
 
         // ---- add by IP
         header("Add by IP")
-        val ip = EditText(this).apply {
+        val ip = ipField ?: EditText(this).apply {
             hint = "e.g. 192.168.2.5 or 100.x.x.x (Tailscale)"; setTextColor(Color.WHITE); setHintTextColor(Theme.col("#8f98a8"))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI; setSingleLine()
-        }
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            setOnEditorActionListener { v, _, _ -> letGo(v); false }
+            setOnFocusChangeListener { _, has -> if (!has) main.post { refresh() } }
+        }.also { ipField = it }
+        (ip.parent as? ViewGroup)?.removeView(ip)
         list.addView(ip)
         list.addView(button("🤝 Be friends") {
             val t = ip.text.toString().trim()
+            letGo(ip)
             if (t.isEmpty()) return@button
             val host = t.substringBeforeLast(':').takeIf { t.count { it == ':' } == 1 } ?: t
             val port = if (t.count { it == ':' } == 1) t.substringAfterLast(':').toIntOrNull() ?: BotLink.TCP_PORT else BotLink.TCP_PORT

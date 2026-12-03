@@ -1,0 +1,44 @@
+# Bolt on a View Assist display: the Home Assistant side.
+# Put this file in /config/packages/ and make sure configuration.yaml has:
+#   homeassistant:
+#     packages: !include_dir_named packages
+# then restart Home Assistant. See view_assist/README.md.
+
+input_text:
+  # The card writes questions for Bolt here ("<id>|<question>"); the plugin on your PC hears it change.
+  bolt_ask:
+    name: Ask Bolt
+    icon: mdi:robot-happy
+    max: 255
+    initial: ""
+
+automation:
+  # Say "ask Bolt what's the weather" or "tell Bolt to remind me at 5 pm to call mom" to any Assist device,
+  # View Assist ones included. Bolt answers on the screen, and Assist reads his answer out.
+  - id: bolt_ask_by_voice
+    alias: Ask Bolt by voice
+    mode: queued
+    triggers:
+      - trigger: conversation
+        command:
+          - "ask bolt {question}"
+          - "tell bolt [to] {question}"
+          - "hey bolt {question}"
+    actions:
+      - variables:
+          ask_id: "{{ 'v' ~ (range(100000, 999999) | random) }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.bolt_ask
+        data:
+          value: "{{ (ask_id ~ '|' ~ trigger.slots.question)[:255] }}"
+      - wait_template: "{{ state_attr('sensor.bolt', 'answer_id') == ask_id }}"
+        timeout: "00:00:25"
+        continue_on_timeout: true
+      # To bring Bolt's screen up on a View Assist device too, uncomment and put in your device's sensor:
+      # - action: view_assist.navigate
+      #   data:
+      #     device: sensor.viewassist_livingroom
+      #     path: /view-assist/bolt
+      - set_conversation_response: >-
+          {% if wait.completed %}{{ state_attr('sensor.bolt', 'answer') }}{% else %}Bolt isn't answering. Is the PC on?{% endif %}

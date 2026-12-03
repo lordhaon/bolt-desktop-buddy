@@ -27,6 +27,24 @@ android {
         versionName = boltVersion
     }
 
+    // Two apps from the same code: "phone" is the Bolt app, "assist" is Bolt Assist, a smart display (wall tablet, old
+    // tablet, Echo Show-style screen) built around him. Both pair with the PC the same way. assembleDebug builds both.
+    flavorDimensions += "app"
+    productFlavors {
+        create("phone") {
+            dimension = "app"
+            buildConfigField("String", "UPDATE_ASSET", "\"Bolt.apk\"")
+            buildConfigField("int", "LINK_PORT", "5007")
+        }
+        create("assist") {
+            dimension = "app"
+            applicationId = "com.boltbuddy.boltassist"
+            buildConfigField("String", "UPDATE_ASSET", "\"BoltAssist.apk\"")
+            buildConfigField("int", "LINK_PORT", "5017")
+        }
+    }
+    buildFeatures { buildConfig = true }
+
     buildTypes {
         release {
             isMinifyEnabled = false

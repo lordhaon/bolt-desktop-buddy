@@ -217,7 +217,34 @@ The page is plain HTML, CSS and JavaScript in one string. It can't load anything
 | `Bolt.name` | what the user calls their Bolt |
 | `Bolt.close()` | close the page |
 
-Use these CSS variables so it matches the theme: `--bg`, `--deep`, `--field`, `--line`, `--border`, `--accent`, `--text`, `--muted`. Make it work at 360px wide with fingers: big targets, no hover. If it can do its work in JavaScript (a game against the computer), do that and set `PHONE_OFFLINE`, so it plays anywhere; use `Bolt.call` for what needs the PC. `phone_page` is called often, so return the same string each time unless the page really changed (get changing things with `Bolt.call`). It runs on a background thread, and so does `phone_call`; a phone can send anything, so check `data`. `ctx.who` says which phone it is, to keep games apart.
+Use these CSS variables so it matches the theme: `--bg`, `--deep`, `--field`, `--line`, `--border`, `--accent`, `--text`, `--muted`, `--head` (section headings). Make it work at 360px wide with fingers: big targets, no hover. If it can do its work in JavaScript (a game against the computer), do that and set `PHONE_OFFLINE`, so it plays anywhere; use `Bolt.call` for what needs the PC. `phone_page` is called often, so return the same string each time unless the page really changed (get changing things with `Bolt.call`). It runs on a background thread, and so does `phone_call`; a phone can send anything, so check `data`. `ctx.who` says which phone it is, to keep games apart.
+
+### On Bolt Assist
+
+[Bolt Assist](assist/README.md), the smart-display app, gets the same pages over the same link. Two more kinds are made
+for it:
+
+```python
+PHONE_KIND = "display"    # a tab of its own on the display, next to Reminders, Today and Home
+PHONE_KIND = "face"       # a clock face drawn over the top of Bolt's stage, instead of the built-in clock
+```
+
+- **Display pages** sit in the page card on the right, so they get about 380×300 CSS pixels on a phone on its side and
+  more on a tablet. Their background is see-through, so the card shows round them. The display flips to them along with its
+  own pages every 30 s when nobody's touching it, so make them readable at a glance. `Bolt.close()` goes back to Reminders.
+- **Faces** fill the top 58% of the stage, above Bolt, with a see-through background. They're only looked at: a tap on
+  one goes to the display, which shows the next face (long-press still dims it at night). Draw with `var(--text)`,
+  `var(--muted)` and `var(--accent)`, and keep things moving with `requestAnimationFrame` or `setInterval`.
+- Both should set `PHONE_OFFLINE = True` and work things out in JavaScript, so they keep going with the PC off. Put
+  settings into the page itself (`phone_page` is called again when they change, and the display fetches the new page
+  within 5 minutes).
+- On the phone, both kinds are listed under Plugins like any other page.
+
+[`assist/plugins`](assist/plugins) has four to copy from: `analog_face` and `word_clock` (faces), and `countdowns` and
+`world_clocks` (pages).
+
+Custom buddies and themes reach Bolt Assist the way they reach the phone: a buddy plugin's look comes over with his
+look when the display syncs, and a plugin theme shows as its `like` theme.
 
 ## Getting along
 

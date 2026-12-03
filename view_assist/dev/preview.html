@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bolt card preview</title>
+<style>html, body { margin: 0; height: 100%; background: #0b0f14; } bolt-card { height: 100vh; }</style>
+</head>
+<body>
+<!-- The Bolt card as Home Assistant would show it, fed by fake_ha.py instead of a real Home Assistant. -->
+<bolt-card></bolt-card>
+<script src="/local/bolt-card.js"></script>
+<script>
+const TOKEN = "dev-token";                       // fake_ha.py's fixed local test token
+const card = document.querySelector("bolt-card");
+const params = new URLSearchParams(location.search);
+card.setConfig({ full_screen: params.get("full") !== "0" });
+const hass = {
+  states: {},
+  async callService(domain, service, data) {
+    const r = await fetch(`/api/services/${domain}/${service}`, { method: "POST",
+      headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+    if (!r.ok) throw new Error((await r.json()).message);
+  },
+  async callApi(method, path, data) {
+    const r = await fetch(`/api/${path}`, { method, headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify(data) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  },
+};
+function push() { card.hass = { ...hass, states: { ...hass.states } }; }
+function connect() {
+  const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/websocket`);
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "auth_required") ws.send(JSON.stringify({ type: "auth", access_token: TOKEN }));
+    else if (m.type === "auth_ok") ws.send(JSON.stringify({ id: 1, type: "subscribe_states" }));
+    else if (m.type === "result" && m.result) { hass.states = m.result; push(); }
+    else if (m.type === "event") { Object.assign(hass.states, m.event.changed); push(); }
+  };
+  ws.onclose = () => setTimeout(connect, 2000);
+}
+connect();
+</script>
+</body>
+</html>

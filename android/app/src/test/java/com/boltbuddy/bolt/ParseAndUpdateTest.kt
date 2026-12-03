@@ -85,14 +85,15 @@ class ParseAndUpdateTest {
     }
 
     @Test fun releases() {
-        val dl = "https://github.com/lordhaon/bolt-desktop-buddy/releases/download/v1.3.0/Bolt.apk"
-        fun rel(url: String = dl, extra: String = "", name: String = "Bolt.apk") =
+        val asset = BuildConfig.UPDATE_ASSET        // Bolt.apk, or BoltAssist.apk for the display app
+        val dl = "https://github.com/lordhaon/bolt-desktop-buddy/releases/download/v1.3.0/$asset"
+        fun rel(url: String = dl, extra: String = "", name: String = asset) =
             """{"tag_name":"v1.3.0","body":"hi"$extra,"assets":[{"name":"BoltSetup.exe","browser_download_url":"x","size":1},
                {"name":"$name","browser_download_url":"$url","size":42,"digest":"sha256:ABC"}]}"""
         val i = Updater.parse(rel())
         assertNotNull(i)
         assertEquals(listOf("1.3.0", dl, "42", "abc"), listOf(i!!.version, i.url, i.size.toString(), i.sha256))
-        assertNull(Updater.parse(rel(url = "https://example.com/Bolt.apk")))
+        assertNull(Updater.parse(rel(url = "https://example.com/$asset")))
         assertNull(Updater.parse(rel(extra = ""","draft":true""")))
         assertNull(Updater.parse(rel(extra = ""","prerelease":true""")))
         assertNull(Updater.parse(rel(name = "Other.apk")))

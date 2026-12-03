@@ -53,13 +53,22 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     /** Voice chat: what his mic button does, and you started typing. */
     var onMic: (() -> Unit)? = null
     var onTyping: (() -> Unit)? = null
+    /** A screen's own words to catch first (Bolt Assist's timers): true if it took care of them. */
+    var intercept: ((String) -> Boolean)? = null
 
     private fun dp(v: Int) = (v * act.resources.displayMetrics.density).toInt()
 
     init {
         view = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         logView = TextView(act).apply { setTextColor(Theme.col("#e6e6e6")); textSize = 15f; setTextIsSelectable(true); setPadding(dp(4), dp(2), dp(4), dp(2)) }
-        scroll = ScrollView(act).apply { addView(logView) }
+        scroll = object : ScrollView(act) {
+            // The log is selectable, so it can take focus when the input lets go; a plain ScrollView would then jump to the
+            // top of it. Only our own scrolling (to the newest line) moves it.
+            override fun computeScrollDeltaToGetChildRectOnScreen(rect: android.graphics.Rect?) = 0
+        }.apply { addView(logView) }
+        scroll.addOnLayoutChangeListener { v, _, top, _, bottom, _, oldTop, _, oldBottom ->   // resized (keyboard, layout): keep the newest line in view
+            if (bottom - top != oldBottom - oldTop) v.post { v.scrollTo(0, (v as ScrollView).getChildAt(0)?.height ?: 0) }   // not fullScroll: that can take focus from the input
+        }
         view.addView(scroll, if (home) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (voice) 200 else 300)).apply { topMargin = dp(6) })
         val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -104,7 +113,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
-    private fun boltSays(text: String, speak: Boolean = true) {
+    fun boltSays(text: String, speak: Boolean = true) {
         add(Prefs.name, text, "#7dffb0")
         val svc = BoltService.instance
         if (svc != null) svc.say(text, 6, speak) else if (speak) Voice.say(text)
@@ -153,6 +162,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
 
     private fun handle(text: String, voice: Boolean) {
         add("You", (if (voice) "🎙 " else "") + text, "#6ec6ff")
+        if (intercept?.invoke(text) == true) return
         val low = text.lowercase().trim()
         when {
             low == "/help" -> return note("Try: remind me in 20 minutes to check the oven · remind me every day at 9am to take my meds · " +
