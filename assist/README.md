@@ -46,7 +46,8 @@ Nothing new is opened on your PC. Bolt Assist is a second app built from the pho
 
 ### 1. Add the plugin to Bolt
 
-1. Zip the `bolt_assist` folder, so the zip has `bolt_assist/__init__.py` inside.
+1. Download `bolt_assist.zip` from the [latest release](https://github.com/lordhaon/bolt-desktop-buddy/releases/latest)
+   (or zip the `bolt_assist` folder yourself, so the zip has `bolt_assist/__init__.py` inside).
 2. Menu → Skills → **Add a plugin…** and pick the zip.
 3. Select *Bolt Assist* on the Skills page and tick **📱 Also works from my phone**.
 4. Open **⚙ Settings…** for it:
@@ -58,7 +59,7 @@ Nothing new is opened on your PC. Bolt Assist is a second app built from the pho
 
 ### 2. Install the app
 
-Copy `BoltAssist.apk` to the tablet and open it, allowing "install unknown apps" when asked. Or, with USB debugging on:
+Download `BoltAssist.apk` from the [latest release](https://github.com/lordhaon/bolt-desktop-buddy/releases/latest), copy it to the tablet and open it, allowing "install unknown apps" when asked. Or, with USB debugging on:
 
 ```powershell
 adb install -r BoltAssist.apk
@@ -96,8 +97,8 @@ Plugins on your PC can add to the display. They come over the same link, once th
 
 ![The word clock and the World clocks page](screenshots/s10-plugins-wordclock-worldclocks.jpg)
 
-Four come with it, in [`plugins/`](plugins). Zip a folder (so the zip has `analog_face/__init__.py` inside) and add it
-with Menu → Skills → **Add a plugin…**:
+Four come with it, in [`plugins/`](plugins), and each is a zip on the [latest release](https://github.com/lordhaon/bolt-desktop-buddy/releases/latest)
+(or zip a folder yourself, so the zip has `analog_face/__init__.py` inside). Add it with Menu → Skills → **Add a plugin…**:
 
 | plugin | what it is | settings |
 | --- | --- | --- |
