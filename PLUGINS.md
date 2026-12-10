@@ -42,7 +42,7 @@ All optional. A plugin that only uses hooks can leave out `PATTERN` and `run`.
 | `PRIORITY = 50` | lower is tried first |
 | `FIRST = True` | tried before Home Assistant |
 | `SETTINGS` | a settings form (below) |
-| `MENU = [("Label", fn)]` | right-click menu items; `fn(ctx)`, on a background thread. What it returns is said |
+| `MENU = [("Label", fn)]` | items in the full right-click list (the tray icon, Shift+right-click on him, or clicking him in the middle of the quick wheel); `fn(ctx)`, on a background thread. What it returns is said |
 | `COMMANDS = {"todo": fn}` | `/todo buy milk` in the chat calls `fn("buy milk", ctx)`. Bolt's own commands win |
 | `make_page(ctx)` | returns a QWidget, shown as a page in the menu. `PAGE = "Title"`, `ICON = "📦"`. Runs on the window's thread |
 | `refresh_page(ctx)` | called each time that page is shown |

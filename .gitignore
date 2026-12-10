@@ -35,3 +35,4 @@ android/.idea/
 .claude/
 Thumbs.db
 desktop.ini
+tests/shots/

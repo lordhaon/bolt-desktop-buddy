@@ -16,7 +16,7 @@ adds Bolt to the Start menu, and starts him. The first start opens a setup wizar
    Skip button), pass on notifications, right-click → Send with <name>, bot friends, start with Windows.
 5. **Done:** click Finish and a portal opens above the network icon. Your buddy drops out of it onto the taskbar.
 
-Run the wizard again any time: right-click → **Menu…** → Settings → **Setup…** (Bolt restarts to pick up the changes), or the Start
+Run the wizard again any time: right-click → **Menu** → Settings → **Setup…** (Bolt restarts to pick up the changes), or the Start
 menu's **Bolt setup**. Installed, your settings, reminders, messages and voice models live in `%APPDATA%\Bolt`.
 Uninstalling removes the right-click entries and autostart, and asks whether to delete that folder too.
 
@@ -25,7 +25,7 @@ Bolt checks this repo's GitHub releases 90 seconds after starting and then every
 version he dings and shows a card with what's new: **Update now**, **Later**, or **Skip this one**.
 Update now downloads `BoltSetup.exe` (with a progress bar), checks it against GitHub's SHA-256 checksum,
 installs it quietly, and the new version drops back in through the portal. Your settings and data are kept.
-- Right-click → **Menu…** → Settings → **Check for updates** checks right away; the right-click menu shows **⬆ Update to x.y.z…** when one is waiting.
+- Right-click → **Menu** → Settings → **Check for updates** checks right away. When one is waiting, Settings says so, and the full list (Shift+right-click) shows **⬆ Update to x.y.z…**.
 - `"update_check": false` in config turns the automatic check off. `skip_version` remembers a skipped version.
 - Running from source, the card links to GitHub instead (update with `git pull`).
 
@@ -56,8 +56,16 @@ card shows.
     Animals fire a pink magic beam and leave a sparkly scorch. The marks are click-through.
   - **Fright jump:** "AAH!" and a big leap straight up.
   - **Faint:** goes stiff, keels over with X eyes while his little ghost floats out, then gets back up.
-  - Right-click → **Menu…** → **Play** → Zap the mouse pointer / Jump scare / Faint does them on demand.
+  - Right-click → **Menu** → **Play** → Zap the mouse pointer / Jump scare / Faint does them on demand.
 - **Left-click** the bot: open or close the chat. If it's showing an alert, clicking dismisses the alert.
+- **Right-click** the bot: the **quick wheel**. Eight choices fan out around him (in an arc above him when he's on the
+  taskbar): Chat, Talk, Take a note, Remind me, Focus, Menu, Come here and Tricks (which opens a wheel of tricks).
+  Point and click, or press 1–8. Esc goes back or closes it. Click him in the middle, or Shift+right-click, for the
+  full list (mute, plugin items, Quit). Turn the wheel off in Settings to get the plain list back.
+- **The menu window** (wheel → **Menu**): pages grouped into *Every day* (Reminders, Notes, Focus, Habits, Calendar),
+  *Do things* (Routines, Shortcuts, Scripts, Clipboard) and *Bolt* (Look and voice, Skills, Play, Friends & phone,
+  Settings), plus your plugins' pages. Counts show beside Reminders and Notes. Type in **Find a page or setting**
+  (Ctrl+K) to jump to one, like "theme" or "wheel". Settings are switches that save at once, with the theme right there.
 - **Drag** the bot to pick it up. When you let go, it falls back onto the taskbar.
   How badly the landing goes depends on the height:
   - **Low:** a little "oof".
@@ -70,7 +78,7 @@ card shows.
   Each time it says something about it, either a canned line or one the AI writes, and it
   counts repeat drops. Flick sideways as you let go to throw it. Clicking it while it's
   down gets a complaint. To add your own lines, edit `OUCH`, `OUCH_REPEAT`, `POKE` and `PICKUP` in `bot.py`.
-- **Right-click** the bot or the tray icon: a short menu: Menu…, Chat, Listen now, Come here, Muted and Quit. **Menu…** opens one window with a page for everything: Home (level and hats), Reminders, Focus timer, Habits, Routines, Shortcuts, Clipboard, Skills, Play, Friends & phone and Settings. (Also `/menu`, or "open your menu".)
+- **The tray icon** (right-click): the full list: Menu…, Chat, Listen now, Come here, Muted and Quit. **Menu…** opens the menu window. (Also `/menu`, or "open your menu".)
 - Chat commands: `/remind 10m stretch`, `/remind 3:30pm call mom`, `/reminders`,
   `/model qwen2.5:7b`, `/clear`, `/mute`, `/help`.
   Plain English also works, for example:
@@ -98,7 +106,7 @@ card shows.
   To add your own topics or tones, edit `CONVO_SEEDS` and `CONVO_MOODS` in `bot.py`.
 
 ## Customizing your bot (robot or cute animal)
-To open the editor, right-click the bot and choose **Menu…** → Settings → **Customize…**. It shows a live preview that walks,
+To open the editor, right-click the bot and choose **Menu** → **Look and voice**. It shows a live preview that walks,
 waves and flies. You can change:
 - **Name** and **personality**. The AI uses both.
 - **Buddy:** pick what lives on your taskbar. Everything works the same for all of them: chat, voice, reminders, tricks, deliveries and so on.
@@ -140,7 +148,7 @@ Bolt speaks everything he says: bubbles, alerts, drop reactions, conversation st
 His voice is the built-in Windows voice (David or Zira) run through a robot filter, and his mouth moves while he talks.
 Each line is ready in about 0.2 s, works offline, and needs no installs.
 
-- To toggle it, use **Talk out loud** in **Menu…** → Settings, or type `/voice on` / `/voice off`. **Muted** also silences him.
+- To toggle it, use **Talk out loud** in **Menu** → Settings, or type `/voice on` / `/voice off`. **Muted** also silences him.
 - To switch voices, type `/voice zira` or `/voice david`. Type `/voice` on its own to list voices.
 - Tune it in `config.json` with `voice_pitch`, `voice_rate` and `voice_robot` (0 = normal, 1 = full tin can).
   To stop him reading chat replies aloud, set `speak_chat` to false.
@@ -154,7 +162,7 @@ pulls out a microphone, and blue sound bars bounce as you talk. When you stop, h
 - Say it in two steps ("Hey Bolt" … "remind me in 10 minutes to check the oven") or in one breath
   ("Okay Bolt, open spotify"). Anything you can type works: reminders, opening apps, chat.
 - To back out, say "never mind" or "cancel".
-- **Listen now (talk to me)** in the right-click menu (or `/listen`) skips the wake word.
+- **Talk** on the quick wheel (or `/listen`) skips the wake word.
 - Turn it off with **Listen for "Hey Bolt"** in the menu or `/listen off`.
 - Mic: `/listen mics` lists them, and `/listen mic razer` picks one. `mic_device` in config holds the choice, and empty means the Windows default.
 - If he wakes up by accident, raise `wake_sensitivity` (default 0.6). If he misses you, lower it.
@@ -165,7 +173,7 @@ and Whisper `base.en` (faster-whisper, CPU) writes down what you said. Both mode
 `%APPDATA%\Bolt\models` when installed, downloaded by the setup wizard), and nothing you say leaves the computer.
 
 ## Tricks
-Ask out loud ("Hey Bolt, do a backflip"), type it in the chat, use `/trick <name>`, or use **Menu…** → **Play**.
+Ask out loud ("Hey Bolt, do a backflip"), type it in the chat, use `/trick <name>`, or use **Menu** → **Play**.
 
 | say… | he… |
 |---|---|
@@ -191,7 +199,7 @@ music or a movie is playing, a reminder is up, or you've been away from the PC f
 To ask Bolt to open an app, use any of these:
 - Say "open spotify", "launch chrome" or "can you open notepad" in the chat.
 - Type `/open discord`.
-- Right-click Bolt, **Menu…**, and choose **Open an app…** on the Home page.
+- Right-click Bolt, **Menu**, and choose **Open an app…** on the Home page.
 
 He fires up his rocket boots and flies to the Start button, where his own app menu pops
 open. He hovers beside it and checks a few apps with a magnifying glass, then types your
@@ -210,7 +218,7 @@ If you have more than one monitor, Bolt moves to a random other screen every ~12
 - **Portal:** a swirling portal opens beside him, he walks in and gets sucked through, and he
   steps out of a second portal on the other screen.
 
-To send him yourself, type `/hop` or `/hop portal`, or use **Menu…** → **Play**.
+To send him yourself, type `/hop` or `/hop portal`, or use **Menu** → **Play**.
 Grabbing him mid-trip cancels it.
 
 ## Music and movies
@@ -231,8 +239,8 @@ He hops and flashes his antenna, shows "📨 App: title" plus the message in his
 and reads it out loud. He stays quiet while he's muted or while music or a movie is playing.
 The normal Windows pop-up still appears too.
 
-- To toggle it, use **Pass on Windows notifications** in **Menu…** → Settings, or type `/notify on` / `/notify off`.
-- To pick which apps to ignore, use **Ignore notifications from…** in **Menu…** → Settings, or type `/notify ignore`.
+- To toggle it, use **Pass on Windows notifications** in **Menu** → Settings, or type `/notify on` / `/notify off`.
+- To pick which apps to ignore, use **Ignore notifications from** → **Choose…** in **Menu** → Settings, or type `/notify ignore`.
   You get a checklist of your apps, with the ones that have sent notifications at the top, plus a search box.
   Tick the apps to ignore and click **Save**.
 - You can also type it: `/notify ignore nvidia`, and `/notify unignore nvidia` to undo. The list is saved as `notify_ignore`.
@@ -244,11 +252,11 @@ Notifications from apps whose Windows notifications are turned off won't show up
 
 ## Keeps listening
 When you talk to Bolt and he answers with a question, he keeps listening for 12 seconds so you can just answer, no "hey Bolt" needed. If you say nothing he stops quietly; "thanks" or "that's all" ends it too.
-**Menu…** → **Settings** → *When you talk to him, keep listening*: when he asks something, after every answer, or never, and for how long (4 to 30 seconds). He waits until he's finished talking, so he doesn't hear himself.
+**Menu** → **Settings** → *Keep listening*: when he asks something, after every answer, or never, and for how long (4 to 30 seconds). He waits until he's finished talking, so he doesn't hear himself.
 On the phone, the voice chat always listens again after he answers, for about 15 seconds.
 
 ## Skills
-Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-click → **Menu…** → **Skills** to turn them on or off and see examples.
+Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-click → **Menu** → **Skills** to turn them on or off and see examples.
 
 | skill | try saying |
 |---|---|
@@ -283,23 +291,23 @@ Then "read my notes" lists them, "show my note about the plumber" reads one, and
 it goes. Notes are saved in `notes.json` and are on your phone too (with sharing on), where you can read, search and edit them.
 Anything no skill handles goes to the chat AI as usual.
 
-- **Open my stuff:** a name can open several apps, websites, folders and files. Set them up in **Menu…** → **Shortcuts**, or by voice (for a file or folder, copy it in Explorer first). Your names are in `skills/data/my_stuff.json`.
+- **Open my stuff:** a name can open several apps, websites, folders and files. Set them up in **Menu** → **Shortcuts**, or by voice (for a file or folder, copy it in Explorer first). Your names are in `skills/data/my_stuff.json`.
 - **Routines:** say the name by itself (or "run …"). A step is anything you'd ask him to do: another skill, a Home Assistant device, a trick, an app or one of your shortcuts, plus "say …" and "wait 5 seconds".
   - **+ Action…** (Menu → Routines) adds steps you can't say: run a program or script you pick (.ps1, .bat, .cmd, .exe, .py; arguments, working folder, time limit, and whether he says its output or just if it worked), a Home Assistant service (like `light.turn_on` with entities and JSON data), a scene or script, or how something is ("Office is 21 °C"), open a website, file or folder, call a webhook (GET or POST), say or show something, run another routine (up to 3 deep), wait (up to 10 minutes), or an action a plugin adds. Double-click one to change it. Home Assistant uses the address and token from **Connections…**.
   - Steps that **change things** (programs, Home Assistant services, scenes and scripts, POST webhooks, plugin actions) ask first the first time, and again when a program's file changes. When a routine starts by itself or from your phone they're left out, unless you tick **Allow … when it starts by itself or from my phone** for that routine. Reading a state, GET webhooks and opening a website aren't asked about.
   - **Starts by itself** (+ Trigger…): at a time on the days you pick; every so many minutes or hours (within hours you pick); when Bolt starts; when you unlock or lock the PC; when it wakes from sleep; when you've been away N minutes, or come back after that; when your phone connects or goes away (with sharing on); or when a plugin says so (like `my_plugin:dm`). Each one can have days and hours (its quiet hours) and be "quietly" (shown, not said). He doesn't speak them while muted or focusing.
   - A time missed while the PC was off or asleep runs once when it's back, if that's within an hour (`routine_grace_minutes`); never a pile of them. Untick **Let routines start by themselves** to pause them all. Triggers are in `skills/data/routine_triggers.json`.
-  Good morning starts as the date, weather, today's reminders and your to-do list, and good night as tomorrow's reminders and rain. Change either one in **Menu…** → **Routines**; "reset my good night routine" brings it back. They're in `skills/data/routines.json`.
+  Good morning starts as the date, weather, today's reminders and your to-do list, and good night as tomorrow's reminders and rain. Change either one in **Menu** → **Routines**; "reset my good night routine" brings it back. They're in `skills/data/routines.json`.
 - **Focus timer:** he sits still and holds back chatter, tricks, dancing, app notifications and email until you're done, then tells you what came in and calls a break (5 minutes, or 10 for a session of 45 or more).
-  Reminders, alerts and messages from friends still come through. A finished session of 5 minutes or more earns XP (25 minutes is 10, up to 24). It's also in **Menu…** → **Focus timer**, and a running session survives a restart.
-- **Habits:** water, workouts, walks, reading, meditation, vitamins, stretching and journaling work right away; add your own with "track …". Goals are per day or per week, with streaks. Each one earns 2 XP (up to 8 a day per habit) and reaching the goal 5 more. **Menu…** → **Habits** shows them, with a button to log each. They're in `skills/data/habits.json`. Put "my habits" in a routine to hear them.
+  Reminders, alerts and messages from friends still come through. A finished session of 5 minutes or more earns XP (25 minutes is 10, up to 24). It's also in **Menu** → **Focus timer**, and a running session survives a restart.
+- **Habits:** water, workouts, walks, reading, meditation, vitamins, stretching and journaling work right away; add your own with "track …". Goals are per day or per week, with streaks. Each one earns 2 XP (up to 8 a day per habit) and reaching the goal 5 more. **Menu** → **Habits** shows them, with a button to log each. They're in `skills/data/habits.json`. Put "my habits" in a routine to hear them.
 - **Are you sure?** Closing an app, running a script, clearing a list or your notes, and deleting a routine, shortcut or habit ask first. Say **yes** within a minute; saying anything else leaves it alone. In a routine they just happen, since you put them there.
 - **Close apps:** like pressing the X, so an app can still offer to save. "Force close" ends one that's stuck. It only closes apps with a window open, never Windows itself.
-- **Scripts:** pick your own `.bat`, `.cmd` or `.ps1` files in **Menu…** → **Scripts** and give each a name. Only those can run; nothing said in chat can add one. He tells you when one finishes, or if it failed.
+- **Scripts:** pick your own `.bat`, `.cmd` or `.ps1` files in **Menu** → **Scripts** and give each a name. Only those can run; nothing said in chat can add one. He tells you when one finishes, or if it failed.
   To run one in a routine, press **Add to a routine…** there, pick it from the steps list, or say "add run backup to my good night routine". Routines don't wait for a script to finish.
   Tick **Routines on my phone may run it** to let a phone's routine start that one (it needs **Let it start things here** too).
   If a script's file changes after you added it, he asks again, and routines leave it alone until you've said it's okay. Their names are in `skills/data/scripts.json`.
-- **Calendar:** paste your calendar's private link (Google's *Secret address in iCal format* or Outlook's published *ICS* link) in **Menu…** → **Calendar**. He reads it every 10 minutes and flies up 5 minutes before a meeting (change the minutes there).
+- **Calendar:** paste your calendar's private link (Google's *Secret address in iCal format* or Outlook's published *ICS* link) in **Menu** → **Calendar**. He reads it every 10 minutes and flies up 5 minutes before a meeting (change the minutes there).
   He can't change your calendar. The link is kept in Windows Credential Manager, and what's on your calendar is only kept in memory. Google can take a while (sometimes hours) to show a change in that link.
 - **Clipboard helper:** rewritten text goes back on the clipboard, ready to paste. It only looks when you ask, saves nothing, and leaves alone what a password manager marked private. The text goes to your chat AI (so it leaves the PC only if you use a cloud one).
 - **From the phone**, routines run the steps that are allowed there, and nothing can be added or changed. Open my stuff is off for phones until you turn it on, and so are closing apps and scripts. The clipboard stays on the PC.
@@ -310,14 +318,14 @@ to a new name (no leading `_`), set `NAME`, `EXAMPLES`, a `PATTERN` regex for wh
 menu's Skills page. The template explains `ctx`: settings, asking the AI, making Bolt do tricks, and so on.
 
 **Plugins:** a skill can do more: have its own settings (in **Connections…**, with passwords kept in Windows Credential Manager), a page in the menu, right-click items, `/commands`, timers, notice what you say and what Bolt does, and change how he does it. All from its own file, so nothing in Bolt has to be edited and updating him leaves it alone.
-- **Having an AI make one?** **Menu…** → **Skills** → **Copy guide for an AI**, paste it there and say what you want. Then **Add a plugin…** with the `.py` or `.zip` you get back. The guide is [PLUGINS.md](PLUGINS.md).
+- **Having an AI make one?** **Menu** → **Skills** → **Copy guide for an AI**, paste it there and say what you want. Then **Add a plugin…** with the `.py` or `.zip` you get back. The guide is [PLUGINS.md](PLUGINS.md).
 - A plugin is a program: it can do anything you can do on your PC, so only add ones you trust. Replacing one keeps the old one next to it as a backup.
 - One that fails is left out and says why on the Skills page. If Bolt ever won't start because of one, it's skipped the next time, and `Bolt.exe --safe` starts without any of them.
 - **On the phone:** tick a plugin for phones in **Skills** and it comes to your phone by itself within a few minutes (the phone shares this bot and may use its skills). Long-press Bolt → **Plugins**, or say its name. One made with a page for the phone opens right there, like a game board, and some work without the PC. One without is used from the chat.
   Pages come from your own PC over the encrypted link and are shut in: they can't load anything from the internet, read files or open other apps, and can only talk to their own plugin.
 
 ## Home Assistant
-Right-click Bolt → **Menu…** → Settings → **Connections (Home Assistant, email)…** → *Home Assistant* tab:
+Right-click Bolt → **Menu** → Settings → **Connections (Home Assistant, email)…** → *Home Assistant* tab:
 1. Tick **Connect to Home Assistant**, then enter its URL (e.g. `http://192.168.2.x:8123`).
 2. In Home Assistant, click your profile → **Security** → **Long-lived access tokens** → **Create token**, and paste it in.
 3. Click **Test connection**, then **Save**.
@@ -358,7 +366,7 @@ The Home Assistant token and the email password are stored in **Windows Credenti
 
 Bolts on other computers can be friends and hand each other files.
 
-- **Make friends:** right-click → **Menu…** → Friends & phone → **Bot friends…**. Bots on your network show up under *Bots nearby*; pick one and click **Be friends**. For a PC on another network (like Tailscale), type its address under *Add by address*. Both screens show the same 6-digit code. Only accept if they match.
+- **Make friends:** right-click → **Menu** → Friends & phone → **Bot friends…**. Bots on your network show up under *Bots nearby*; pick one and click **Be friends**. For a PC on another network (like Tailscale), type its address under *Add by address*. Both screens show the same 6-digit code. Only accept if they match.
 - **Right-click a file → Send with Bolt** (on Windows 11 it's under *Show more options*). Your bot flies over to the file, scans it with his laser and tells you what it is, then asks which friend it's for. He carries the parcel up into a portal above the network icon. Once it's delivered he drops back out empty-handed. If your friend says no, or doesn't answer within 2 minutes, he comes back still holding it. You can turn the right-click entry off in Bot friends….
 - **Send:** drag files onto your bot, use **Send files to a friend…**, or say "send a file to Sparky" (`/send sparky`). He grabs the parcel, flies to the network icon, a portal opens above it, and once your friend says yes he flies up into the portal with the parcel and drops back out empty-handed.
 - **Receive:** a portal swirls open above the network icon and your friend's bot drops out of it, holding the parcel. Your bot flies over to meet it, and you get an Accept / Decline card. Then the parcel gets handed over and the visitor flies back up into the portal. Files land in `Downloads\Bolt Inbox\<friend>`, with **Open** and **Show in folder** buttons.
@@ -377,7 +385,7 @@ Bolts on other computers can be friends and hand each other files.
 the screen) and in your **notification bar**, where his icon shows your next reminder with quick Chat/Talk buttons.
 If you want him roaming over your other apps too, tick **Also let Bolt roam on my screen** in the app (off by default).
 - **Install:** copy `Bolt.apk` to the phone and open it (allow "install unknown apps" when asked), or with USB debugging: `adb install -r Bolt.apk`.
-- **Copy your PC setup:** on the PC, right-click Bolt → **Menu…** → Friends & phone → **Share setup to phone (QR)…**. In the phone app, tap **Scan setup from PC**.
+- **Copy your PC setup:** on the PC, right-click Bolt → **Menu** → Friends & phone → **Share setup to phone (QR)…**. In the phone app, tap **Scan setup from PC**.
   This copies his name, look (robot or animal), personality, AI server/model, voice (male/female, pitch, speed and the robot effect)
   and (optionally) your reminders. The phone uses Google's voices, so it sounds close to the PC but not identical.
   It never copies API keys, the Home Assistant token or the email password.

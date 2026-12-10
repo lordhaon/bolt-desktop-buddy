@@ -6,13 +6,15 @@ import threading
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QPointF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
-                               QTextEdit, QVBoxLayout, QWidget)
+from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog,
+                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSpinBox,
+                               QStackedWidget, QStyle, QStyledItemDelegate, QTextEdit, QVBoxLayout, QWidget)
 
 import habits_core
+import notes as notelib
 import pet_core
 import themes
 from focus_mode import mins_text, xp_for
@@ -31,9 +33,13 @@ QLineEdit, QTextEdit, QListWidget, QComboBox, QSpinBox { background:#2a2f3a; col
 QComboBox QAbstractItemView { background:#2a2f3a; color:#e6e6e6; selection-background-color:#3a4f6a; }
 QListWidget::item { padding:6px; border-radius:4px; }
 QListWidget::item:selected { background:#3a4f6a; color:#ffffff; }
-QListWidget#nav { background:#161e28; border:1px solid #2b3a4a; border-radius:8px; font-size:14px; padding:6px; }
-QListWidget#nav::item { padding:9px 8px; border-radius:6px; }
-QListWidget#nav::item:selected { background:#1f4a6e; color:#ffffff; }
+QWidget#navcol { background:#161e28; border:1px solid #2b3a4a; border-radius:10px; }
+QListWidget#nav { background:transparent; border:none; font-size:14px; padding:0; outline:none; }
+QLineEdit#find { background:#0f1720; padding:7px 10px; border-radius:7px; }
+QFrame#card { background:#161e28; border:1px solid #2b3a4a; border-radius:10px; }
+QFrame#line { background:#2b3a4a; border:none; min-height:1px; max-height:1px; }
+QLabel#cardh { color:#e6edf3; font-weight:bold; font-size:14px; }
+QLabel#rowt { color:#e6edf3; font-size:13px; }
 QSpinBox { padding:5px 2px 5px 8px; }
 QSpinBox::up-button, QSpinBox::down-button { background:#3a4150; border:none; width:18px; }
 QSpinBox::up-button:hover, QSpinBox::down-button:hover { background:#4a5366; }
@@ -105,6 +111,7 @@ class Page(QWidget):
     TITLE = ICON = HELP = ""
     SKILL = None                    # the skill this page is for, if any
     TICKS = False                   # refresh every second while it's showing
+    SHOW_ICON = False               # plugin pages keep theirs in the title
 
     def __init__(self, win):
         super().__init__()
@@ -113,7 +120,7 @@ class Page(QWidget):
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(14, 6, 10, 6)
         self.lay.setSpacing(9)
-        self.lay.addWidget(label(f"{self.ICON}  {self.TITLE}", "title"))
+        self.lay.addWidget(label(f"{self.ICON}  {self.TITLE}" if self.SHOW_ICON else self.TITLE, "title"))
         if self.HELP:
             self.lay.addWidget(label(self.HELP, "help"))
         self.build()
@@ -133,6 +140,164 @@ class Page(QWidget):
 
 def yes(parent, text):
     return QMessageBox.question(parent, "Are you sure?", text) == QMessageBox.Yes
+
+
+# line icons for the sidebar (the same set as the quick wheel)
+ICONS = {
+    "Home": "M3 11l9-7 9 7v9h-6v-6H9v6H3z", "Reminders": "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
+    "Notes": "M5 3h10l4 4v14H5zM14 3v5h5M8 13h8M8 17h6",
+    "Focus timer": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "Habits": "M4 12l5 5L20 6",
+    "Calendar": "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5", "Routines": "M5 6h10M5 12h14M5 18h8M18 15l3 3-3 3",
+    "Shortcuts": "M3 7h7l2 2h9v10H3z", "Scripts": "M8 8l-4 4 4 4M16 8l4 4-4 4", "Clipboard": "M8 4h8v3H8zM6 5H5v16h14V5h-1",
+    "Look and voice": "M12 3a9 9 0 1 0 0 18c1.2 0 2-1 1.4-2.2-.6-1.2.2-2.8 1.6-2.8H18a3 3 0 0 0 3-3c0-5-4-10-9-10z",
+    "Skills": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7",
+    "Play": "M6 9h12a4 4 0 0 1 0 8l-3-2H9l-3 2a4 4 0 0 1 0-8zM8 12v2M7 13h2",
+    "Friends & phone": "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M21 20a6 6 0 0 0-4-5.6",
+    "Settings": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2",
+}
+_svgs = {}
+
+
+def line_icon(key, color):
+    k = (key, color)
+    if k not in _svgs:
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2" '
+               f'stroke-linecap="round" stroke-linejoin="round"><path d="{ICONS[key]}"/></svg>')
+        _svgs[k] = QSvgRenderer(QByteArray(svg.encode()))
+    return _svgs[k]
+
+
+def tc(hex_):
+    """A colour in the current theme."""
+    return QColor(themes.recolor(hex_, themes.name()))
+
+
+class Switch(QAbstractButton):
+    """An on/off switch (a checkbox, drawn as a pill)."""
+
+    def __init__(self, text="", checked=False):
+        super().__init__()
+        self.setCheckable(True)
+        self.setChecked(checked)
+        self.setAccessibleName(text)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAttribute(Qt.WA_Hover)
+
+    def sizeHint(self):
+        return QSize(46, 26)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on = self.isChecked()
+        r = QRectF(1, 1, 44, 24)
+        if self.hasFocus():
+            p.setPen(QPen(tc("#6ec6ff"), 2))
+        else:
+            p.setPen(Qt.NoPen)
+        p.setBrush(tc("#3a9a61" if on else "#4a5366") if self.underMouse() else tc("#2f7d4f" if on else "#3d4452"))
+        p.drawRoundedRect(r, 12, 12)
+        p.setPen(Qt.NoPen)
+        p.setBrush(tc("#f2f6fa"))
+        p.drawEllipse(QPointF(33 if on else 13, 13), 9, 9)
+
+
+def card(title=""):
+    """A rounded panel with a heading; returns (frame, its layout)."""
+    f = QFrame()
+    f.setObjectName("card")
+    lay = QVBoxLayout(f)
+    lay.setContentsMargins(16, 12, 16, 10)
+    lay.setSpacing(0)
+    if title:
+        h = label(title, "cardh")
+        h.setContentsMargins(0, 0, 0, 6)
+        lay.addWidget(h)
+    return f, lay
+
+
+def hline():
+    f = QFrame()
+    f.setObjectName("line")
+    return f
+
+
+def setting(lay, text, about, widget):
+    """One row of a card: what it is (and a line about it) on the left, its switch or control on the right."""
+    lay.addWidget(hline())
+    w = QWidget()
+    r = QHBoxLayout(w)
+    r.setContentsMargins(0, 8, 0, 8)
+    words = QVBoxLayout()
+    words.setSpacing(1)
+    words.addWidget(label(text, "rowt"))
+    if about:
+        words.addWidget(label(about, "help"))
+    r.addLayout(words, 1)
+    if isinstance(widget, (list, tuple)):
+        for x in widget:
+            r.addWidget(x)
+    else:
+        r.addWidget(widget)
+    lay.addWidget(w)
+    return widget
+
+
+class NavDelegate(QStyledItemDelegate):
+    """The sidebar: group headings, then pages with a line icon and a count on the right."""
+    HEAD, PAGE, ACTION = 1, 2, 3
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+
+    def sizeHint(self, opt, idx):
+        return QSize(180, 28 if idx.data(Qt.UserRole + 1) == self.HEAD else 34)
+
+    def paint(self, p, opt, idx):
+        kind, text = idx.data(Qt.UserRole + 1), idx.data(Qt.DisplayRole)
+        r = opt.rect
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        f = opt.font
+        if kind == self.HEAD:
+            f.setPixelSize(12)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(tc("#8f98a8"))
+            p.drawText(r.adjusted(12, 8, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, text)
+            p.restore()
+            return
+        sel, hover = opt.state & QStyle.State_Selected, opt.state & QStyle.State_MouseOver
+        box = QRectF(r.adjusted(2, 1, -2, -1))
+        if sel or hover:
+            path = QPainterPath()
+            path.addRoundedRect(box, 7, 7)
+            p.fillPath(path, tc("#1f4a6e") if sel else tc("#2a2f3a"))
+            if sel:
+                p.setPen(QPen(tc("#3a8fd1"), 1))
+                p.drawPath(path)
+        ink = tc("#f2f6fa") if sel else tc("#cfd6e4")
+        key = idx.data(Qt.UserRole)
+        if key in ICONS:
+            line_icon(key, ink.name()).render(p, QRectF(r.left() + 12, r.center().y() - 8, 17, 17))
+        else:
+            p.setPen(ink)
+            p.drawText(QRectF(r.left() + 10, r.top(), 22, r.height()), Qt.AlignCenter, idx.data(Qt.UserRole + 2) or "")
+        f.setPixelSize(14)
+        f.setBold(bool(sel))
+        p.setFont(f)
+        p.setPen(ink)
+        p.drawText(r.adjusted(40, 0, -44, 0), Qt.AlignLeft | Qt.AlignVCenter, text)
+        badge = self.win.badges.get(key)
+        if badge:
+            f.setPixelSize(12)
+            f.setBold(False)
+            p.setFont(f)
+            p.setPen(tc("#8f98a8"))
+            p.drawText(r.adjusted(0, 0, -12, 0), Qt.AlignRight | Qt.AlignVCenter, str(badge))
+        p.restore()
 
 
 # ------------------------------------------------------------ home
@@ -1287,44 +1452,72 @@ class FriendsPage(Page):
 
 class SettingsPage(Page):
     TITLE, ICON = "Settings", "⚙️"
+    HELP = "Changes save as you make them."
 
     def build(self):
         bot = self.bot
-        for action in (bot.voice_action, bot.mute_action, bot.notify_action, bot.listen_action):
-            c = QCheckBox(action.text())
-            c.setChecked(action.isChecked())
-            c.toggled.connect(action.setChecked)
-            action.toggled.connect(c.setChecked)
-            action.changed.connect(lambda a=action, c=c: c.setText(a.text()))
-            self.lay.addWidget(c)
-        import fx
-        c = QCheckBox("Pixel effects (confetti, sparkles, hearts…)")
-        c.setChecked(bool(bot.cfg.get("effects", True)))
-        c.toggled.connect(lambda on: self.set_keep("effects", bool(on)))
-        self.lay.addWidget(c)
+        left = right = self.lay               # one column: it fits any window width, and scrolls
+
+        talk, lay = card("Talking and listening")
+        self.link(lay, bot.voice_action, "Talk out loud", "He says his answers and reminders")
+        self.link(lay, bot.listen_action, None, "The microphone is only used on this PC")
+        self.link(lay, bot.mute_action, "Sounds and chatter", "Dings, beeps and things he says by himself", flip=True)
         self.keep = QComboBox()
-        for key, text in (("asks", "when he asks something"), ("always", "after every answer"), ("never", "never")):
+        for key, text in (("asks", "when he asks"), ("always", "after every answer"), ("never", "never")):
             self.keep.addItem(text, key)
         self.keep.setCurrentIndex(max(0, self.keep.findData(bot.cfg.get("keep_listening", "asks"))))
         self.keep.activated.connect(lambda _: self.set_keep("keep_listening", self.keep.currentData()))
         self.keep_secs = QSpinBox()
         self.keep_secs.setRange(4, 30)
-        self.keep_secs.setSuffix(" seconds")
+        self.keep_secs.setSuffix(" s")
         self.keep_secs.setValue(int(bot.cfg.get("keep_listening_secs", 12) or 12))
         self.keep_secs.valueChanged.connect(lambda v: self.set_keep("keep_listening_secs", v))
-        self.lay.addLayout(row(label("When you talk to him, keep listening"), self.keep, label("for"), self.keep_secs, None))
-        self.lay.addSpacing(6)
-        for text, fn, about in (("Customize…", bot.open_customize, "His look, name, voice, personality and theme."),
-                                ("Connections…", bot.open_connections, "Home Assistant and email."),
-                                ("Ignore notifications from…", bot.ignore_apps_dialog, "Apps he shouldn't pass on."),
-                                ("Setup…", bot.run_setup, "The setup wizard: AI, voice models, start with Windows."),
-                                ("Check for updates", lambda: bot.updater.check(manual=True), ""),
-                                ("Open config.json", bot.open_config, "Everything else, for tinkerers."),
-                                ("Reload config", bot.reload_config, "")):
-            self.lay.addLayout(row(button(text, fn), (label(about, "help"), 1)))
+        setting(lay, "Keep listening", "After you talk to him", [self.keep, self.keep_secs])
+        left.addWidget(talk)
+
+        more, lay = card("More settings")
+        for text, fn, about in (("Connections…", bot.open_connections, "Home Assistant and email"),
+                                ("Setup…", bot.run_setup, "AI, voice models, start with Windows"),
+                                ("Open config.json", bot.open_config, "Everything else, for tinkerers"),
+                                ("Reload config", bot.reload_config, "After editing config.json")):
+            setting(lay, text.rstrip("…"), about, button(text, fn))
+        more_card = more
+
+        screen, lay = card("On your screen")
+        self.effects = setting(lay, "Pixel effects", "Confetti, sparkles, hearts", Switch("Pixel effects", bool(bot.cfg.get("effects", True))))
+        self.effects.toggled.connect(lambda on: self.set_keep("effects", bool(on)))
+        self.wheel = setting(lay, "Quick wheel", "Right-click him for it (Shift+right-click: the full list)",
+                             Switch("Quick wheel", bool(bot.cfg.get("quick_wheel", True))))
+        self.wheel.toggled.connect(lambda on: self.set_keep("quick_wheel", bool(on)))
+        self.link(lay, bot.notify_action, "Pass on notifications", "He reads you Windows alerts")
+        setting(lay, "Ignore notifications from", "Apps he shouldn't pass on", button("Choose…", bot.ignore_apps_dialog))
+        right.addWidget(screen)
+
+        look, lay = card("Theme and look")
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        self.themes = {}
+        for i, (key, text) in enumerate(themes.CHOICES.items()):
+            b = button(text, lambda k=key: (bot.set_theme_choice(k), self.refresh()))
+            b.setCheckable(True)
+            self.themes[key] = b
+            grid.addWidget(b, i // 3, i % 3)
+        lay.addLayout(grid)
+        lay.addSpacing(8)
+        lay.addLayout(row(button("Change his look, name and voice…", bot.open_customize, True), None))
+        right.addWidget(look)
+        self.lay.addWidget(more_card)
         self.lay.addStretch(1)
+        self.lay.addWidget(hline())
         self.version = label(name="help")
-        self.lay.addWidget(self.version)
+        self.lay.addLayout(row((self.version, 1), button("Check for updates", lambda: bot.updater.check(manual=True))))
+
+    def link(self, lay, action, text, about, flip=False):
+        """A switch that is one of the bot's menu actions (so the two always agree). flip: on means the action is off."""
+        sw = setting(lay, text or action.text(), about, Switch(text or action.text(), action.isChecked() != flip))
+        sw.toggled.connect(lambda on: action.setChecked(on != flip))
+        action.toggled.connect(lambda on: sw.setChecked(on != flip))
+        return sw
 
     def set_keep(self, key, v):
         self.bot.cfg[key] = v
@@ -1335,14 +1528,164 @@ class SettingsPage(Page):
         u = self.bot.update_info
         import fx
         self.version.setText(f"Version {VERSION}" + (f". Version {u['version']} is waiting: press Check for updates." if u else "")
-                             + f"\n{fx.CREDIT}: github.com/patch-gg/pixelfx")
+                             + f" · {fx.CREDIT}: github.com/patch-gg/pixelfx")
+        want = self.bot.cfg.get("theme", "auto")
+        for key, b in self.themes.items():
+            b.setChecked(key == want)
 
 
-PAGES = [HomePage, RemindersPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ScriptsPage, CalendarPage, ClipboardPage, SkillsPage, PlayPage, FriendsPage, SettingsPage]
+# ------------------------------------------------------------ notes
+class NotesPage(Page):
+    TITLE, ICON = "Notes", "📝"
+    HELP = "Say \"take a note: …\" or \"make notes on photosynthesis\". With sharing on they're on your phone too."
+
+    def build(self):
+        self.find = QLineEdit(placeholderText="Find a note…")
+        self.find.textChanged.connect(lambda _: self.fill())
+        self.lay.addLayout(row((self.find, 1), button("New note", self.new, True)))
+        body = QHBoxLayout()
+        self.list = QListWidget()
+        self.list.setFixedWidth(250)
+        self.list.setWordWrap(True)
+        self.list.currentItemChanged.connect(lambda it, _: self.open(it.data(Qt.UserRole) if it else None))
+        body.addWidget(self.list)
+        right = QVBoxLayout()
+        self.edit = QTextEdit()
+        self.edit.setAcceptRichText(False)
+        self.edit.setPlaceholderText("Title on the first line, then anything you like…")
+        self.edit.textChanged.connect(self.typed)
+        right.addWidget(self.edit, 1)
+        self.state = label(name="help")
+        self.del_btn = button("Delete", self.delete)
+        self.save_btn = button("Save", self.save, True)
+        right.addLayout(row((self.state, 1), self.del_btn, self.save_btn))
+        body.addLayout(right, 1)
+        self.lay.addLayout(body, 1)
+        self.undo_bar, lay = card()
+        self.undo_text = label(wrap=False)
+        lay.addLayout(row((self.undo_text, 1), button("Undo", self.undo)))
+        self.undo_bar.hide()
+        self.lay.addWidget(self.undo_bar)
+        self.undo_timer = QTimer(self, singleShot=True, interval=10_000, timeout=self.undo_bar.hide)
+        self.cur, self.start, self.gone = None, "", None
+        self.setMinimumHeight(440)
+
+    def dirty(self):
+        return notelib.clean(self.edit.toPlainText()) != notelib.clean(self.start)
+
+    def refresh(self):
+        if not self.dirty():
+            self.fill()
+
+    def fill(self):
+        q = self.find.text().strip()
+        try:
+            notes = notelib.find(q) if q else notelib.everything()
+        except Exception as e:
+            notes = []
+            self.state.setText(f"Your notes couldn't be read: {e}")
+        self.list.blockSignals(True)
+        self.list.clear()
+        keep = None
+        for n in notes:
+            when = datetime.fromtimestamp(n.get("u", 0) / 1000)
+            it = QListWidgetItem(f"{notelib.title(n)}\n{when:%a %b %d, %I:%M %p}")
+            it.setData(Qt.UserRole, n["id"])
+            self.list.addItem(it)
+            if n["id"] == self.cur:
+                keep = it
+        self.list.blockSignals(False)
+        if keep is not None:
+            self.list.setCurrentItem(keep)
+        elif self.cur is not None and self.cur not in [n["id"] for n in notes] and not q:
+            self.open(None)
+        elif self.cur is None and notes and not self.dirty():
+            self.list.setCurrentRow(0)
+        self.del_btn.setEnabled(self.cur is not None)
+        if not notes:
+            self.state.setText("No notes match." if q else f"No notes yet. Type one here, or ask {self.bot.cfg['name']}.")
+
+    def open(self, nid):
+        if self.dirty() and nid != self.cur:
+            self.save(quiet=True)
+        note = next((n for n in notelib.everything() if n["id"] == nid), None) if nid else None
+        self.cur = note["id"] if note else None
+        self.start = note["text"] if note else ""
+        self.edit.blockSignals(True)
+        self.edit.setPlainText(self.start)
+        self.edit.blockSignals(False)
+        self.del_btn.setEnabled(self.cur is not None)
+        self.state.setText(f"Changed {datetime.fromtimestamp(note['u'] / 1000):%a %b %d, %I:%M %p}" if note else "A new note")
+        self.save_btn.setEnabled(False)
+
+    def typed(self):
+        self.save_btn.setEnabled(self.dirty())
+        if self.dirty():
+            self.state.setText("Not saved yet")
+
+    def new(self):
+        if self.dirty():
+            self.save(quiet=True)
+        self.list.blockSignals(True)
+        self.list.setCurrentRow(-1)
+        self.list.blockSignals(False)
+        self.open(None)
+        self.edit.setFocus()
+
+    def save(self, quiet=False):
+        text = notelib.clean(self.edit.toPlainText())
+        try:
+            if self.cur and text:
+                notelib.update(self.cur, text)
+            elif self.cur:
+                return self.delete()
+            elif text:
+                self.cur = notelib.add(text)["id"]
+        except Exception as e:
+            return self.state.setText(f"That didn't save: {e}")
+        self.start = text
+        self.save_btn.setEnabled(False)
+        if not quiet:
+            self.state.setText("Saved")
+            self.fill()
+
+    def delete(self):
+        if not self.cur:
+            return self.open(None)
+        text = notelib.clean(self.start) or notelib.clean(self.edit.toPlainText())
+        try:
+            notelib.delete(self.cur)
+        except Exception as e:
+            return self.state.setText(f"That didn't delete: {e}")
+        self.gone = text
+        self.cur, self.start = None, ""
+        self.undo_text.setText(f"Deleted “{notelib.title({'text': text})}”" + (" here and on your phone" if text else ""))
+        self.undo_bar.show()
+        self.undo_timer.start()
+        self.edit.clear()
+        self.fill()
+
+    def undo(self):
+        self.undo_bar.hide()
+        if self.gone:
+            self.cur = notelib.add(self.gone)["id"]
+            self.gone = None
+            self.start = ""
+            self.fill()
+
+
+PAGES = [HomePage, RemindersPage, NotesPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ScriptsPage, CalendarPage, ClipboardPage, SkillsPage,
+         PlayPage, FriendsPage, SettingsPage]
+LOOK = "Look and voice"               # not a page: it opens Customize
+GROUPS = [("", ["Home"]), ("Every day", ["Reminders", "Notes", "Focus timer", "Habits", "Calendar"]),
+          ("Do things", ["Routines", "Shortcuts", "Scripts", "Clipboard"]), ("Bolt", [LOOK, "Skills", "Play", "Friends & phone", "Settings"])]
+WORDS = {LOOK: "customize name colour color robot animal hat voice pitch speed personality theme", "Settings": "theme mute sound voice listen effects wheel"}
 
 
 class PluginPage(Page):
     """A page a plugin makes: its make_page(ctx) returns a QWidget, and refresh_page(ctx) (if it has one) runs when it's shown."""
+    SHOW_ICON = True
+
     def __init__(self, win, sk, title, icon):
         self.sk, self.TITLE, self.ICON = sk, title, icon
         super().__init__(win)
@@ -1383,14 +1726,31 @@ class BoltMenu(QDialog):
         self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setStyleSheet(STYLE.replace("url(TICK)", f"url({tick()})"))
-        self.resize(820, 600)
-        self.setMinimumSize(700, 500)
+        self.resize(900, 640)
+        self.setMinimumSize(760, 520)
         self.answered.connect(lambda fn, text: fn(text))
         lay = QHBoxLayout(self)
+        side = QWidget()
+        side.setObjectName("navcol")
+        side.setAttribute(Qt.WA_StyledBackground)
+        side.setFixedWidth(220)
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(8, 10, 8, 8)
+        sl.setSpacing(6)
+        self.find = QLineEdit(placeholderText="Find a page or setting")
+        self.find.setObjectName("find")
+        self.find.setToolTip("Ctrl+K")
+        self.find.textChanged.connect(self._filter)
+        self.find.returnPressed.connect(self._first)
+        sl.addWidget(self.find)
         self.nav = QListWidget()
         self.nav.setObjectName("nav")
-        self.nav.setFixedWidth(170)
+        self.nav.setMouseTracking(True)
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.nav.setItemDelegate(NavDelegate(self))
+        sl.addWidget(self.nav, 1)
+        QShortcut(QKeySequence("Ctrl+K"), self, lambda: (self.find.setFocus(), self.find.selectAll()))
+        self.badges = {}
         self.stack = QStackedWidget()
         self.pages = {}
         for cls in PAGES:
@@ -1398,12 +1758,18 @@ class BoltMenu(QDialog):
             area = QScrollArea(widgetResizable=True)
             area.setWidget(page)
             self.stack.addWidget(area)
-            self.nav.addItem(f"{cls.ICON}  {cls.TITLE}")
-        lay.addWidget(self.nav)
+        for head, keys in GROUPS:
+            if head:
+                self._head(head)
+            for key in keys:
+                self._row(key, NavDelegate.ACTION if key == LOOK else NavDelegate.PAGE)
+        lay.addWidget(side)
         lay.addWidget(self.stack, 1)
         self.plugin_pages = []
+        self.last_row = 0
         self.nav.currentRowChanged.connect(self._go)
         self.timer = QTimer(self, interval=1000, timeout=self._tick)
+        self.ticks = 0
         self.nav.setCurrentRow(0)
 
     def paintEvent(self, e):
@@ -1412,60 +1778,150 @@ class BoltMenu(QDialog):
         p.setRenderHint(QPainter.Antialiasing)
         themes.backdrop(p, self.rect())
 
+    # ---------------------------------------------------------------- the sidebar
+    def _head(self, text):
+        it = QListWidgetItem(text)
+        it.setFlags(Qt.NoItemFlags)
+        it.setData(Qt.UserRole + 1, NavDelegate.HEAD)
+        self.nav.addItem(it)
+        return it
+
+    def _row(self, key, kind=NavDelegate.PAGE, emoji=""):
+        it = QListWidgetItem(key.strip())
+        it.setData(Qt.UserRole, key)
+        it.setData(Qt.UserRole + 1, kind)
+        it.setData(Qt.UserRole + 2, emoji)
+        self.nav.addItem(it)
+        return it
+
+    def _nav_row(self, key):
+        return next((i for i in range(self.nav.count()) if self.nav.item(i).data(Qt.UserRole) == key), -1)
+
+    def _words(self, key):
+        """What a page is about, for the find box: its title, help and every label and button on it."""
+        page = self.pages.get(key)
+        bits = [key, WORDS.get(key, "")]
+        if page is not None:
+            bits.append(page.HELP)
+            bits += [w.text() for w in page.findChildren(QLabel)] + [w.text() for w in page.findChildren(QAbstractButton)]
+            bits += [w.accessibleName() for w in page.findChildren(Switch)]
+        return " ".join(bits).lower()
+
+    def _filter(self, text):
+        want = [w for w in re.findall(r"\w+", text.lower())]
+        head = None
+        shown_in_group = False
+        for i in range(self.nav.count()):
+            it = self.nav.item(i)
+            if it.data(Qt.UserRole + 1) == NavDelegate.HEAD:
+                if head is not None:
+                    head.setHidden(bool(want) and not shown_in_group)
+                head, shown_in_group = it, False
+                continue
+            words = self._words(it.data(Qt.UserRole)) if want else ""
+            hit = all(w in words for w in want)
+            it.setHidden(not hit)
+            shown_in_group = shown_in_group or hit
+        if head is not None:
+            head.setHidden(bool(want) and not shown_in_group)
+
+    def _first(self):
+        for i in range(self.nav.count()):
+            it = self.nav.item(i)
+            if not it.isHidden() and it.data(Qt.UserRole + 1) != NavDelegate.HEAD:
+                self.nav.setCurrentRow(i)
+                self.nav.setFocus()
+                return
+
+    def _badges(self):
+        try:
+            n = len(notelib.everything())
+        except Exception:
+            n = 0
+        self.badges = {"Reminders": len(self.bot.reminders) or "", "Notes": n or ""}
+        self.nav.viewport().update()
+
     def page(self):
         return list(self.pages.values())[max(0, self.stack.currentIndex())]
 
     def _go(self, i):
-        if i >= 0:
-            self.stack.setCurrentIndex(i)
-            p = self.page()
-            p.setEnabled(not p.SKILL or p.skill()[0] is not None)
-            if p.isEnabled():
-                p.refresh()
+        it = self.nav.item(i) if i >= 0 else None
+        if it is None:
+            return
+        kind, key = it.data(Qt.UserRole + 1), it.data(Qt.UserRole)
+        if kind == NavDelegate.ACTION:                     # Look and voice: Customize, and stay where you were
+            self.nav.blockSignals(True)
+            self.nav.setCurrentRow(self.last_row)
+            self.nav.blockSignals(False)
+            return QTimer.singleShot(0, self.bot.open_customize)
+        if kind != NavDelegate.PAGE or key not in self.pages:
+            return
+        self.last_row = i
+        self.stack.setCurrentIndex(list(self.pages).index(key))
+        p = self.page()
+        p.setEnabled(not p.SKILL or p.skill()[0] is not None)
+        if p.isEnabled():
+            p.refresh()
 
     def _tick(self):
         if not self.isVisible():
             return self.timer.stop()
+        self.ticks += 1
+        if self.ticks % 5 == 0:
+            self._badges()
         p = self.page()
         if p.TICKS and p.isEnabled():
             p.refresh()
 
     def sync_plugins(self):
-        """The pages plugins add come after Bolt's own."""
+        """The pages plugins add come after Bolt's own, under Plugins."""
         want = self.bot.skill_mgr.plugins.pages()
-        if [(s, t) for s, t, _ in want] == [(s, t) for s, t, _ in self.plugin_pages]:
+        if [(s, t) for s, t, _ in want] == [(s, t) for s, t, _, _ in self.plugin_pages]:
             return
-        row_ = self.nav.currentRow()
+        cur = self.nav.currentItem()
+        cur_key = cur.data(Qt.UserRole) if cur else None
         self.nav.blockSignals(True)
-        for _, _, area in self.plugin_pages:
-            i = self.stack.indexOf(area)
+        for _, _, area, key in self.plugin_pages:
             self.stack.removeWidget(area)
-            self.nav.takeItem(i)
-            self.pages.pop(next(k for k, p in self.pages.items() if p is area.widget()))
+            r = self._nav_row(key)
+            if r >= 0:
+                self.nav.takeItem(r)
+            self.pages.pop(key, None)
             area.deleteLater()
+        for i in reversed(range(self.nav.count())):
+            if self.nav.item(i).data(Qt.UserRole + 1) == NavDelegate.HEAD and self.nav.item(i).text() == "Plugins":
+                self.nav.takeItem(i)
         self.plugin_pages = []
+        if want:
+            self._head("Plugins")
         for sk, title, icon in want:
             name = title
-            while name in self.pages:
+            while name in self.pages or name == LOOK:
                 name += " "
             page = self.pages[name] = PluginPage(self, sk, title, icon)
             area = QScrollArea(widgetResizable=True)
             area.setWidget(page)
             self.stack.addWidget(area)
-            self.nav.addItem(f"{icon}  {title}")
-            self.plugin_pages.append((sk, title, area))
-        self.nav.setCurrentRow(min(max(0, row_), self.nav.count() - 1))
+            self._row(name, NavDelegate.PAGE, icon)
+            self.plugin_pages.append((sk, title, area, name))
+        r = self._nav_row(cur_key) if cur_key in self.pages else -1
+        self.nav.setCurrentRow(r if r >= 0 else 0)
+        self.last_row = self.nav.currentRow()
         self.nav.blockSignals(False)
         themes.skin(self)
-        self.stack.setCurrentIndex(self.nav.currentRow())
+        key = self.nav.currentItem().data(Qt.UserRole)
+        self.stack.setCurrentIndex(list(self.pages).index(key) if key in self.pages else 0)
 
     def open_at(self, title=None):
         self.sync_plugins()
         want = (title or "").strip().lower()
-        hit = next((i for i, t in enumerate(self.pages) if want and t.lower().startswith(want)), None)
+        if want and LOOK.lower().startswith(want):
+            return self.bot.open_customize()
+        hit = next((t for t in self.pages if want and t.lower().startswith(want)), None)
         if hit is not None:
-            self.nav.setCurrentRow(hit)
+            self.nav.setCurrentRow(self._nav_row(hit))
         self._go(self.nav.currentRow())
+        self._badges()
         self.timer.start()
         self.showNormal()
         self.raise_()

@@ -1136,6 +1136,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
                                      lambda: fxlib.pixel(self.scale, GRID_H), lambda: bool(self.cfg.get("effects", True)),
                                      facing=lambda: self.facing)
         self.customizer = None
+        self.wheel = None
         self.voice = voicelib.Voice(self.cfg, on_start=lambda d: setattr(self, "talk_until", time.time() + d))
         self.setCursor(Qt.PointingHandCursor)
 
@@ -2411,7 +2412,21 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
             self.toggle_chat()
 
     def contextMenuEvent(self, e):
-        self.menu.exec(e.globalPos())
+        """Right-click: the quick wheel (quick_wheel.py). Shift+right-click, or Bolt in the middle of the wheel: the full list."""
+        if e.modifiers() & Qt.ShiftModifier or not self.cfg.get("quick_wheel", True):
+            return self.menu.exec(e.globalPos())
+        if self.wheel is None:
+            from quick_wheel import QuickWheel
+            self.wheel = QuickWheel(self)
+        self.wheel.open_for(self)
+
+    def chat_with(self, start):
+        """Open the chat box with the start of a request typed in ("take a note: "), ready for the rest."""
+        if not self.chat.isVisible():
+            self.toggle_chat()
+        self.chat.input.setText(start)
+        self.chat.input.setFocus()
+        self.chat.input.end(False)
 
     # ---------------------------------------------------------------- menu
     def build_menu(self):
@@ -2526,6 +2541,14 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         else:
             self.say(random.choice(["Ooh, new look! How do I look?", "Fresh paint! Fancy.",
                                     "I feel like a whole new me."]), 5)
+
+    def set_theme_choice(self, key):
+        """The theme picked on the Settings page (the same setting as in Customize)."""
+        self.cfg["theme"] = key
+        save_config(self.cfg)
+        self.apply_theme()
+        if self.customizer is not None:
+            self.customizer.load(self.cfg)
 
     def set_muted(self, on):
         self.cfg["muted"] = on
