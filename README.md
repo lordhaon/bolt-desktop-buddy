@@ -257,7 +257,7 @@ Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-clic
 | Calculator & conversions | "what's 15% of 80", "12 times 7", "convert 5 miles to km", "72 f to c", "3 cups in ml" |
 | PC status | "how's my pc doing", "what's using my cpu", "disk space", "uptime", "what's my ip address" |
 | Music & volume | "pause the music", "next song", "turn it up", "mute", "set the volume to 30" |
-| Lists & notes | "add milk and eggs to my shopping list", "what's on my shopping list", "take a note: call the plumber" |
+| Lists & notes | "add milk and eggs to my shopping list", "what's on my shopping list", "take a note: call the plumber", "make notes on photosynthesis" |
 | Web search | "search for cheap flights", "youtube lofi beats", "look up Nikola Tesla on wikipedia" |
 | Time & date | "what time is it", "what's the date", "how many days until christmas" |
 | Games of chance | "flip a coin", "roll a d20", "pick a number between 1 and 50", "magic 8 ball…", "rock paper scissors" |
@@ -271,7 +271,16 @@ Skills are add-on abilities. Just say ("Hey Bolt, …") or type them. Right-clic
 | Calendar | "what's next today", "when's my next meeting", "what's on my calendar tomorrow", "what meetings do I have today" |
 | PC actions | "lock my pc", "take a screenshot", "open task manager", "open my downloads" |
 
-Timers pop up like reminders (Bolt flies to the card) and survive restarts. Lists and notes are saved in `skills/data/lists.json`.
+Timers pop up like reminders (Bolt flies to the card) and survive restarts. Lists are saved in `skills/data/lists.json`.
+
+**Notes 📝:** say "take a note: call the plumber" or "jot this down: …" and he writes it down word for word. He can write notes for you too,
+with your AI:
+- "make notes on photosynthesis" (or "write me a note about …"): a title, then a few short points.
+- "make notes on what I copied" (or "summarize my clipboard into a note"): notes on the text you copied.
+- "save that as a note": keeps what he just said.
+
+Then "read my notes" lists them, "show my note about the plumber" reads one, and "delete my note about the plumber" asks before
+it goes. Notes are saved in `notes.json` and are on your phone too (with sharing on), where you can read, search and edit them.
 Anything no skill handles goes to the chat AI as usual.
 
 - **Open my stuff:** a name can open several apps, websites, folders and files. Set them up in **Menu…** → **Shortcuts**, or by voice (for a file or folder, copy it in Explorer first). Your names are in `skills/data/my_stuff.json`.
@@ -372,7 +381,7 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   This copies his name, look (robot or animal), personality, AI server/model, voice (male/female, pitch, speed and the robot effect)
   and (optionally) your reminders. The phone uses Google's voices, so it sounds close to the PC but not identical.
   It never copies API keys, the Home Assistant token or the email password.
-- **One bot on both (sharing):** the PC is his home, and the phone keeps in step with it: reminders, name, look, theme and personality.
+- **One bot on both (sharing):** the PC is his home, and the phone keeps in step with it: reminders, notes, name, look, theme and personality.
   - **Turn it on in both places:** on the PC, **Bot friends…** → pick your phone → **This is my own device**. On the phone, **Friends** → your PC → **This is my own PC**.
   - The phone takes on the PC's bot to begin with, and the two reminder lists are combined. After that the latest change wins, and a deleted reminder stays deleted.
   - It syncs about every 20 seconds and right after a change on the phone, at home or over a VPN. Out of reach, each keeps its own copy and catches up later.
@@ -411,6 +420,10 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
 - **Make him the phone's assistant:** app **Settings** → *Hold the side button to talk* → **Make Bolt my phone's assistant**, and pick Bolt (Samsung: *Digital assistant app → Other apps → Bolt*, then *Advanced features → Side button → Long press → Digital assistant*).
   - Holding the button opens a voice chat (`AssistActivity.kt`): he listens, answers out loud and listens again. He stops when you go quiet, or say "that's all" or "bye". Tap the mic to cut in. You can also type.
   - Everything the chat box does works: questions, reminders, messages to bot friends, your PC's skills. It doesn't read your screen, the microphone is only on while the voice chat is open, and a locked phone asks you to unlock first.
+- **Notes (📝):** long-press Bolt → **Notes**, or say "show my notes". Read, search, edit and delete them, or tap **+ New**. With sharing on
+  they're the same notes as the PC's: change one on either and the other follows (the latest change wins, and a deleted note stays deleted).
+  In **💬 Chat**: "take a note: …" works even away from the PC. "make notes on volcanoes" and "make notes on what I copied" (the phone's
+  clipboard) are written by the PC's AI when it's in reach, otherwise by the phone's.
 - **Nearby signals (📡):** long-press Bolt → **Nearby signals**, or ask "what Wi-Fi is nearby". It lists the Wi-Fi and Bluetooth around you with their strength, your paired devices and their battery.
   Tap one to start a routine with it, see a live strength meter (for finding a lost device), pair, connect (Android's own panel does that), or make your own device beep if it knows how (many key finders do).
 - **Routines on the phone (📋):** several things in one go, started by name, or by themselves (with days and hours if you like, and **Quietly** to show them without saying them):

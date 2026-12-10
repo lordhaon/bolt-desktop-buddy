@@ -6,12 +6,16 @@ The shared state (plain JSON, times in epoch milliseconds):
   {"rem":  {id: {"d": due, "t": text, "r": "" | "daily" | "weekdays" | "weekly:N"}     a live reminder
                 {"x": when it went away, "f": 1 if it went off, 0 if you deleted it}},  a finished one
    "prof": {"name" | "look" | "personality" | "theme": {"v": value, "u": when you changed it}},
+   "note": {id: {"t": text, "c": when it was made, "u": when it was last changed}    a note (notes.py)
+                {"x": when it was deleted}},
    "pet":  the pet game's progress (pet_core.py)}
 
 Merging:
   * A finished reminder always wins (ids are never reused), so deleting on one device can't be undone by another.
   * Two live copies of a repeating reminder: the later due time wins (one of them already rolled on).
   * Profile settings: the latest change wins. On a tie the home's copy does.
+  * Notes: a deleted note always wins (ids are never reused); otherwise the latest change wins, on a tie the home's copy.
+    Older devices don't know "note" and leave it out, which changes nothing.
 Every device keeps its own full copy, so it works offline and catches up later.
 """
 import hashlib
@@ -27,6 +31,7 @@ THEMES = ("auto",) + kinds.THEMES
 KEEP_FINISHED = 180 * 86_400_000          # remember finished reminders this long, so an old device can't bring them back
 JUST_DUE_BEFORE, JUST_DUE_AFTER = 120_000, 600_000
 MAX_REMINDERS = 2000
+MAX_NOTES, NOTE_LEN = 1000, 8000
 _ID = re.compile(r"[0-9a-z]{4,40}")
 _REPEAT = re.compile(r"daily|weekdays|weekly:[0-6]")
 
@@ -36,7 +41,7 @@ def new_id():
 
 
 def empty():
-    return {"rem": {}, "prof": {}, "pet": pet_core.empty()}
+    return {"rem": {}, "prof": {}, "note": {}, "pet": pet_core.empty()}
 
 
 def _ms(v):
@@ -91,6 +96,20 @@ def clean(state):
             v, u = clean_value(key, e.get("v")), _ms(e.get("u"))
             if v is not None and u is not None:
                 out["prof"][key] = {"v": v, "u": u}
+    note = state.get("note")
+    for k, e in (list(note.items()) if isinstance(note, dict) else []):
+        if not (isinstance(k, str) and _ID.fullmatch(k) and isinstance(e, dict)):
+            continue
+        if "x" in e:
+            x = _ms(e["x"])
+            if x is not None:
+                out["note"][k] = {"x": x}
+        else:
+            t, c, u = e.get("t"), _ms(e.get("c")), _ms(e.get("u"))
+            if isinstance(t, str) and t.strip() and c is not None and u is not None:
+                out["note"][k] = {"t": t[:NOTE_LEN], "c": c, "u": u}
+        if len(out["note"]) >= 5 * MAX_NOTES:
+            break
     out["pet"] = pet_core.clean(state.get("pet"))
     return out
 
@@ -112,6 +131,35 @@ def stamp_reminders(state, reminders, now):
         del rem[k]
 
 
+def stamp_notes(state, notes, now):
+    """Record this device's notes ({"id", "text", "c", "u"}, times in ms). Notes without an id get one; ones that are gone
+    are marked deleted. A note whose text didn't change keeps its time."""
+    note = state.setdefault("note", {})
+    here = set()
+    for n in notes:
+        if not (isinstance(n.get("id"), str) and _ID.fullmatch(n["id"])) or n["id"] in here or "x" in note.get(n["id"], {}):
+            n["id"] = new_id()
+        here.add(n["id"])
+        text = str(n.get("text") or "")[:NOTE_LEN]
+        old = note.get(n["id"])
+        if old is None or old["t"] != text:
+            c, u = _ms(n.get("c")), _ms(n.get("u")) or now
+            if old is not None:
+                u = max(u, old["u"] + 1)         # an edit is always newer than what it replaced
+            note[n["id"]] = {"t": text, "c": now if c is None else c, "u": u}
+    for k, e in note.items():
+        if k not in here and "x" not in e:
+            note[k] = {"x": now}
+    for k in [k for k, e in note.items() if "x" in e and e["x"] < now - KEEP_FINISHED]:
+        del note[k]
+
+
+def to_notes(state):
+    """The notes this device should have, newest first."""
+    out = [{"id": k, "text": e["t"], "c": e["c"], "u": e["u"]} for k, e in state.get("note", {}).items() if "x" not in e]
+    return sorted(out, key=lambda n: -n["u"])[:MAX_NOTES]
+
+
 def stamp_profile(state, values, now, first=0, norm_look=None):
     """Record this device's settings. A changed one is stamped now; one never seen before gets `first`
     (1 on the home, 0 on the others, so a device that joins takes on the home's bot).
@@ -130,7 +178,8 @@ def stamp_profile(state, values, now, first=0, norm_look=None):
 
 def merge(mine, theirs, now, theirs_win=False):
     """Returns (merged state, reminders that just went off on the other device and should show here too)."""
-    out = {"rem": dict(mine["rem"]), "prof": dict(mine["prof"]), "pet": pet_core.merge(mine["pet"], theirs["pet"], theirs_win)}
+    out = {"rem": dict(mine["rem"]), "prof": dict(mine["prof"]), "note": dict(mine.get("note", {})),
+           "pet": pet_core.merge(mine["pet"], theirs["pet"], theirs_win)}
     show = []
     for k, t in theirs["rem"].items():
         m = out["rem"].get(k)
@@ -152,6 +201,16 @@ def merge(mine, theirs, now, theirs_win=False):
         m = out["prof"].get(key)
         if m is None or t["u"] > m["u"] or (theirs_win and t["u"] == m["u"]):
             out["prof"][key] = t
+    for k, t in theirs.get("note", {}).items():
+        m = out["note"].get(k)
+        if m is None:
+            if "x" not in t or t["x"] >= now - KEEP_FINISHED:
+                out["note"][k] = t
+        elif "x" in m:
+            if "x" in t:
+                out["note"][k] = {"x": max(m["x"], t["x"])}
+        elif "x" in t or t["u"] > m["u"] or (theirs_win and t["u"] == m["u"]):
+            out["note"][k] = t
     return out, show
 
 

@@ -12,6 +12,8 @@ object SyncCore {
     private const val KEEP_FINISHED = 180L * 86_400_000
     private const val JUST_DUE_BEFORE = 120_000L
     private const val JUST_DUE_AFTER = 600_000L
+    const val NOTE_LEN = 8000
+    private const val MAX_NOTES = 1000
     private val ID = Regex("[0-9a-z]{4,40}")
     private val REPEAT = Regex("daily|weekdays|weekly:[0-6]")
 
@@ -21,7 +23,12 @@ object SyncCore {
     }
     /** A setting (a look is a map, the rest are strings) and when it was changed. */
     data class Val(val v: Any, val u: Long)
-    data class State(val rem: Map<String, Rem> = emptyMap(), val prof: Map<String, Val> = emptyMap(), val pet: Pet.Share = Pet.Share())
+    /** A note: live (x < 0), made at c and last changed at u; or deleted at x. */
+    data class Note(val t: String, val c: Long, val u: Long, val x: Long = -1) {
+        val live get() = x < 0
+    }
+    data class State(val rem: Map<String, Rem> = emptyMap(), val prof: Map<String, Val> = emptyMap(), val pet: Pet.Share = Pet.Share(),
+                     val note: Map<String, Note> = emptyMap())
 
     fun newId() = UUID.randomUUID().toString().replace("-", "").take(16)
     private fun okMs(v: Long) = v in 0 until 100_000_000_000_000L
@@ -62,7 +69,22 @@ object SyncCore {
                 if (okMs(u)) prof[k] = Val(v, u)
             }
         }
-        return State(rem, prof, Pet.Share.parse(o?.optJSONObject("pet")))
+        val note = LinkedHashMap<String, Note>()
+        o?.optJSONObject("note")?.let { a ->
+            for (k in a.keys()) {
+                val e = a.optJSONObject(k) ?: continue
+                if (!ID.matches(k)) continue
+                if (e.has("x")) {
+                    val x = e.optLong("x", -1)
+                    if (okMs(x)) note[k] = Note("", 0, 0, x)
+                } else {
+                    val t = e.optString("t"); val c = e.optLong("c", -1); val u = e.optLong("u", -1)
+                    if (t.isNotBlank() && okMs(c) && okMs(u)) note[k] = Note(t.take(NOTE_LEN), c, u)
+                }
+                if (note.size >= 5 * MAX_NOTES) break
+            }
+        }
+        return State(rem, prof, Pet.Share.parse(o?.optJSONObject("pet")), note)
     }
 
     fun json(s: State) = JSONObject().apply {
@@ -70,6 +92,11 @@ object SyncCore {
             s.rem.forEach { (k, e) ->
                 put(k, if (e.live) JSONObject().put("d", e.d).put("t", e.t).put("r", e.r)
                        else JSONObject().put("x", e.x).put("f", if (e.f) 1 else 0))
+            }
+        })
+        put("note", JSONObject().apply {
+            s.note.forEach { (k, e) ->
+                put(k, if (e.live) JSONObject().put("t", e.t).put("c", e.c).put("u", e.u) else JSONObject().put("x", e.x))
             }
         })
         put("pet", s.pet.json())
@@ -96,6 +123,35 @@ object SyncCore {
         rem.values.removeAll { !it.live && it.x < now - KEEP_FINISHED }
         return s.copy(rem = rem)
     }
+
+    /** Give every note an id of its own (never one that was deleted). */
+    fun withNoteIds(list: List<NoteItem>, s: State = State()): List<NoteItem> {
+        val seen = HashSet<String>()
+        return list.map { n ->
+            val ok = ID.matches(n.id) && n.id !in seen && s.note[n.id]?.live != false
+            (if (ok) n else n.copy(id = newId())).also { seen.add(it.id) }
+        }
+    }
+
+    /** Record this phone's notes (with ids). Ones that are gone are marked deleted; one whose text didn't change keeps its time. */
+    fun stampNotes(s: State, list: List<NoteItem>, now: Long): State {
+        val note = LinkedHashMap(s.note)
+        for (n in list) {
+            val text = n.text.take(NOTE_LEN)
+            val old = note[n.id]
+            if (old == null || !old.live || old.t != text) {
+                val u = if (old != null && old.live) maxOf(n.u, old.u + 1) else n.u
+                note[n.id] = Note(text, n.c, u)
+            }
+        }
+        val here = list.map { it.id }.toSet()
+        for ((k, e) in s.note) if (k !in here && e.live) note[k] = Note("", 0, 0, now)
+        note.values.removeAll { !it.live && it.x < now - KEEP_FINISHED }
+        return s.copy(note = note)
+    }
+
+    /** The notes this phone should have, newest first. */
+    fun toNotes(s: State) = s.note.filterValues { it.live }.map { (k, e) -> NoteItem(k, e.t, e.c, e.u) }.sortedByDescending { it.u }.take(MAX_NOTES)
 
     /** Record this phone's settings. One never seen before gets time 0, so a phone that joins takes on the home's bot. */
     fun stampProfile(s: State, values: Map<String, Any>, now: Long, normLook: (Map<String, String>) -> Map<String, String> = { it }): State {
@@ -131,7 +187,16 @@ object SyncCore {
             val m = prof[k]
             if (m == null || t.u > m.u || (theirsWin && t.u == m.u)) prof[k] = t
         }
-        return State(rem, prof, mine.pet.merge(theirs.pet, theirsWin)) to show
+        val note = LinkedHashMap(mine.note)
+        for ((k, t) in theirs.note) {
+            val m = note[k]
+            if (m == null) {
+                if (t.live || t.x >= now - KEEP_FINISHED) note[k] = t
+            } else if (!m.live) {
+                if (!t.live) note[k] = m.copy(x = maxOf(m.x, t.x))
+            } else if (!t.live || t.u > m.u || (theirsWin && t.u == m.u)) note[k] = t
+        }
+        return State(rem, prof, mine.pet.merge(theirs.pet, theirsWin), note) to show
     }
 
     /** The reminder list this phone should have. */
@@ -168,7 +233,17 @@ object Sync {
         Prefs.syncState = "{}"
         rev = ""; sent = null; status = if (fid.isEmpty()) "" else "Connecting…"
         if (fid.isEmpty() && Art.id.isNotEmpty()) { Art.clear(); BoltService.instance?.reloadLook() }   // not the PC's buddy any more
-        if (on) { Prefs.saveReminders(Prefs.reminders()); sync() }
+        if (on) { Prefs.saveReminders(Prefs.reminders()); Prefs.saveNotes(Prefs.notes()); sync() }
+    }
+
+    /** Called by Prefs.saveNotes with the notes about to be saved: returns them with ids, and notes the changes. */
+    fun notesSaved(list: List<NoteItem>): List<NoteItem> {
+        if (!on) return SyncCore.withNoteIds(list)
+        val s = state
+        val out = SyncCore.withNoteIds(list, s)
+        val next = SyncCore.stampNotes(s, out, System.currentTimeMillis())
+        if (next != s) { state = next; kick() }
+        return out
     }
 
     /** Called by Prefs.saveReminders with the list about to be saved: returns it with ids, and notes the changes. */
@@ -242,6 +317,8 @@ object Sync {
         Pet.take(next.pet)
         val list = SyncCore.toReminders(next)
         if (list != Prefs.reminders().sortedBy { it.due }) Prefs.saveReminders(list)
+        val notes = SyncCore.toNotes(next)
+        if (notes != Prefs.notes()) Prefs.saveNotes(notes)
         if (applyProfile(next)) BoltService.instance?.let { it.reloadLook(); it.say("Fresh from the PC! How do I look?", 4) }
         if (show.isNotEmpty()) BoltService.instance?.showReminder(show.map { it.t to "" })
         BoltService.instance?.remindersChanged()

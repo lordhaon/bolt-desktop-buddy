@@ -253,6 +253,54 @@ object Parse {
         return null
     }
 
+    // ------------------------------------------------------------ notes (the PC's skills/lists.py)
+    sealed class Note {
+        /** Your own words: "take a note: call the plumber". */
+        data class Take(val text: String) : Note()
+        /** Bolt writes one with the AI: "make notes on photosynthesis". */
+        data class Write(val topic: String) : Note()
+        /** Bolt writes one from what's on the phone's clipboard. */
+        object Copied : Note()
+        /** What Bolt just said: "save that as a note". */
+        object SaveThat : Note()
+        /** Open the Notes screen, showing the ones that match `find` (all if it's empty). */
+        data class Open(val find: String) : Note()
+    }
+
+    private const val COPIED = "(?:what i(?:'ve| have)? (?:just )?copied|(?:my |the )?clipboard|this|the copied text)"
+    private val NOTE_COPIED = Regex("\\b(?:make|write|take|turn|summari[sz]e|save)\\b.*\\bnotes?\\b.*\\b(?:on|of|from|about)\\s+$COPIED$|" +
+        "\\bsummari[sz]e\\s+$COPIED\\s+(?:in)?to\\s+(?:a\\s+)?notes?$|\\bturn\\s+$COPIED\\s+into\\s+(?:a\\s+)?notes?$", RegexOption.IGNORE_CASE)
+    private val NOTE_SAVE_THAT = Regex("\\b(?:save|keep|turn|put|make)\\s+(?:that|it|what you (?:just )?said)\\s+(?:as|in|into)\\s+(?:a\\s+)?notes?$|^note that$",
+        RegexOption.IGNORE_CASE)
+    private val NOTE_WRITE = Regex("\\b(?:make|write|give)\\s+(?:me\\s+)?(?:some\\s+|a few\\s+)?notes\\s+(?:on|about|for)\\s+(.+)$|" +
+        "\\bwrite\\s+(?:me\\s+)?a\\s+note\\s+(?:on|about|explaining)\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val NOTE_TAKE = Regex("(?:take|make|add|write) (?:a )?note(?: that)?[:,]?\\s+(.+)$|(?:jot|write) (?:that|this) down[:,]?\\s+(.+)$",
+        RegexOption.IGNORE_CASE)
+    private val NOTE_FIND = Regex("\\b(?:read|show|open|find|what'?s in)\\s+(?:me\\s+)?(?:my |the )?note\\s+(?:about|on|with|that says)\\s+(.+)$",
+        RegexOption.IGNORE_CASE)
+    private val NOTE_OPEN = Regex("\\b(?:read|what are|show|list|open|see) (?:me )?(?:all )?(?:of )?(?:my |the )?notes\\b|^(?:my )?notes$",
+        RegexOption.IGNORE_CASE)
+
+    /** A note command, the same wording the PC understands. Deleting and editing are on the Notes screen. */
+    fun note(text: String): Note? {
+        val t = text.trim().trimEnd('.', '!', '?')
+        if (NOTE_COPIED.containsMatchIn(t)) return Note.Copied
+        if (NOTE_SAVE_THAT.containsMatchIn(t)) return Note.SaveThat
+        NOTE_WRITE.find(t)?.let { m -> return Note.Write(m.groupValues.drop(1).first { it.isNotBlank() }.trim()) }
+        NOTE_TAKE.find(t)?.let { m -> return Note.Take(m.groupValues.drop(1).first { it.isNotBlank() }.trim()) }
+        NOTE_FIND.find(t)?.let { m -> return Note.Open(m.groupValues[1].trim()) }
+        if (NOTE_OPEN.containsMatchIn(t)) return Note.Open("")
+        return null
+    }
+
+    /** Notes with all of these words (the PC's notes.find). */
+    fun findNotes(words: String, notes: List<NoteItem>): List<NoteItem> {
+        val want = Regex("[\\w']+").findAll(words.lowercase()).map { it.value }
+            .filter { it !in listOf("the", "a", "an", "my", "about", "on", "of") }.toList()
+        if (want.isEmpty()) return notes
+        return notes.filter { n -> want.all { it in n.text.lowercase() } }
+    }
+
     // ------------------------------------------------------------ DMs by chat (port of delivery.py parse_dm)
     sealed class Dm {
         class Ok(val fid: String, val text: String) : Dm()

@@ -2,7 +2,7 @@
 
 A device asks over the bot link (a sealed /sync request), about every 20 seconds and right after a change there.
 Only a friend you've marked as your own device ("share" in the friends list) gets an answer; everyone else is refused.
-Shared: reminders, name, look, theme, personality, and the pet game's progress. Never shared: keys, passwords, voice and other settings.
+Shared: reminders, notes (notes.py), name, look, theme, personality, and the pet game's progress. Never shared: keys, passwords, voice and other settings.
 The rules for merging are in sync_core.py.
 
 Your buddy's pictures go too (buddy_art.py), for a phone that asks for them (it sends "art": the id it has, or ""):
@@ -14,6 +14,7 @@ import os
 import time
 
 import buddy_art
+import notes as notelib
 import sync_core
 
 
@@ -30,6 +31,8 @@ class SharingMixin:
         self._sync_saved = sync_core.rev(self.sync_state)
         if self.sharing and not self._reminders_ok:      # the list was lost or unreadable: the shared copy still has it
             self.reminders = sync_core.to_reminders(self.sync_state, [])
+        if self.sharing and notelib.PATH is not None and not notelib.PATH.exists() and sync_core.to_notes(self.sync_state):
+            notelib.replace_all(sync_core.to_notes(self.sync_state))        # the same for notes.json
         link.sync_request.connect(self.on_sync_request)
 
     @property
@@ -55,6 +58,8 @@ class SharingMixin:
             return
         now, new = int(time.time() * 1000), any(not r.get("id") for r in self.reminders)
         sync_core.stamp_reminders(self.sync_state, self.reminders, now)
+        if notelib.PATH is not None and notelib.readable():
+            sync_core.stamp_notes(self.sync_state, notelib.everything(), now)
         sync_core.stamp_profile(self.sync_state, self._my_profile(), now, first=1, norm_look=self._norm_look)
         self._save_sync()
         if new:
@@ -130,6 +135,11 @@ class SharingMixin:
     def _apply_shared(self):
         self._save_sync()
         self.pet_changed()
+        if notelib.PATH is not None:
+            shared = sync_core.to_notes(self.sync_state)
+            key = lambda ns: sorted((n["id"], n["text"], n["u"]) for n in ns)      # noqa: E731
+            if key(shared) != key(notelib.everything()):
+                notelib.replace_all(shared)
         merged = sync_core.to_reminders(self.sync_state, self.reminders)
         reminders_changed = merged != self.reminders
         self.reminders = merged

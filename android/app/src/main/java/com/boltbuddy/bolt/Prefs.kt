@@ -8,6 +8,17 @@ import java.util.Calendar
 
 data class Reminder(var due: Long, val text: String, val repeat: String? = null, val id: String = "")   // due in epoch ms
 
+/** A note: made at c, last changed at u (epoch ms). Its first line is its title. The same notes as the PC's (notes.py). */
+data class NoteItem(val id: String, val text: String, val c: Long, val u: Long) {
+    val title get() = text.trim().lineSequence().firstOrNull().orEmpty().replace(Regex("^[#>*\\-\\s]+|[*_`]+"), "").trim().take(80).ifEmpty { "(empty)" }
+    /** What comes after the title. */
+    val rest get() = text.trim().substringAfter("\n", "").trim()
+
+    companion object {
+        fun clean(text: String) = text.replace("\r\n", "\n").trim().lines().joinToString("\n") { it.trimEnd() }.take(SyncCore.NOTE_LEN).trim()
+    }
+}
+
 /** All of Bolt's settings, plus reminders. The PC's "Share setup to phone" QR fills these in. */
 object Prefs {
     private lateinit var sp: SharedPreferences
@@ -104,6 +115,41 @@ object Prefs {
     }
 
     fun addReminder(r: Reminder) = saveReminders(reminders().apply { add(r) })
+
+    // ------------------------------------------------------------ notes
+    /** Called (on the main thread) after the notes change, here or from the PC: the Notes screen listens. */
+    var notesChanged: (() -> Unit)? = null
+
+    /** Newest first. */
+    fun notes(): List<NoteItem> = try {
+        val a = JSONArray(str("notes", "[]"))
+        List(a.length()) { i ->
+            val o = a.getJSONObject(i)
+            NoteItem(o.optString("id"), o.getString("text"), o.optLong("c"), o.optLong("u"))
+        }.sortedByDescending { it.u }
+    } catch (e: Exception) { emptyList() }
+
+    fun saveNotes(list: List<NoteItem>) {
+        val a = JSONArray()
+        Sync.notesSaved(list).sortedByDescending { it.u }.forEach { n ->
+            a.put(JSONObject().put("id", n.id).put("text", n.text).put("c", n.c).put("u", n.u))
+        }
+        put("notes", a.toString())
+        notesChanged?.invoke()
+    }
+
+    fun addNote(text: String): NoteItem {
+        val now = System.currentTimeMillis()
+        val n = NoteItem("", NoteItem.clean(text), now, now)
+        saveNotes(notes() + n)
+        return notes().first { it.c == now && it.text == n.text }
+    }
+
+    fun editNote(id: String, text: String) = saveNotes(notes().map {
+        if (it.id == id) it.copy(text = NoteItem.clean(text), u = maxOf(System.currentTimeMillis(), it.u + 1)) else it
+    })
+
+    fun deleteNote(id: String) = saveNotes(notes().filter { it.id != id })
 
     // ------------------------------------------------------------ import from the PC's QR code
     /** Returns a short summary of what was imported. Throws if it isn't a Bolt setup code. */

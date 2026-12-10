@@ -1,14 +1,20 @@
-"""Shopping lists, to-do lists and quick notes, saved in skills/data/lists.json."""
+"""Shopping lists and to-do lists (saved in skills/data/lists.json), and notes (notes.py, shared with your phone):
+ones you say, and ones Bolt writes for you with the AI."""
 import json
 import re
-import time
+
+import notes as notelib
 
 NAME = "Lists & notes"
-DESCRIPTION = "Shopping / to-do lists and quick notes."
+DESCRIPTION = "Shopping / to-do lists, and notes: ones you say, and ones Bolt writes for you. Notes are on your phone too."
 EXAMPLES = ["add milk to my shopping list", "what's on my shopping list", "remove milk from my shopping list",
-            "clear my to-do list", "take a note: call the plumber", "read my notes"]
+            "clear my to-do list", "take a note: call the plumber", "read my notes", "make notes on photosynthesis",
+            "make notes on what I copied", "save that as a note", "show my note about the plumber", "delete my note about the plumber"]
 PATTERN = re.compile(r"\b(?:lists?|notes?|jot (?:that|this) down|write (?:that|this) down)\b", re.I)
 PRIORITY = 35
+WRITER = ("You write short, useful notes. Reply with only the note: a short title on the first line (no # or quotes), then 3 to "
+          "8 short points, each on its own line starting with \"• \". Plain text, no intro and no sign-off.")
+COPIED = r"(?:what i(?:'ve| have)? (?:just )?copied|(?:my |the )?clipboard|this|the copied text)"
 
 
 def _path(ctx):
@@ -40,32 +46,106 @@ def _join(items):
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def run(text, match, ctx):
-    t = text.strip().rstrip(".!?")
-    data = _load(ctx)
-    lists = data.setdefault("lists", {})
-    notes = data.setdefault("notes", [])
+def _write_note(ctx, ask, what):
+    """Bolt writes a note with the AI and saves it."""
+    try:
+        got = ctx.ask_ai(ask, system=WRITER, temperature=0.4)
+    except Exception as e:
+        return f"📝 I couldn't write notes {what}: {e}"
+    got = notelib.clean(re.sub(r"^```\w*\n|\n```$", "", (got or "").strip()))
+    if not got:
+        return f"📝 I couldn't think of anything to write {what}."
+    notelib.add(got)
+    return f"📝 Here are my notes {what} (saved, and on your phone too):\n{got}"
 
+
+def _copied(ctx):
+    def read():
+        from PySide6.QtGui import QGuiApplication
+        return QGuiApplication.clipboard().text()
+    try:
+        return (ctx.call_ui(read) or "").strip()
+    except Exception:
+        return ""
+
+
+def _last_reply(ctx):
+    for m in reversed(getattr(ctx.bot, "history", None) or []):
+        if m.get("role") == "assistant" and str(m.get("content", "")).strip():
+            return str(m["content"]).strip()
+    return ""
+
+
+def _notes(text, ctx):
+    t = text.strip().rstrip(".!?")
+    # Bolt writes them: from what you copied, from what he just said, or about something
+    if re.search(rf"\b(?:make|write|take|turn|summari[sz]e|save)\b.*\bnotes?\b.*\b(?:on|of|from|about)\s+{COPIED}$|"
+                 rf"\bsummari[sz]e\s+{COPIED}\s+(?:in)?to\s+(?:a\s+)?notes?$|\bturn\s+{COPIED}\s+into\s+(?:a\s+)?notes?$", t, re.I):
+        copied = _copied(ctx)
+        if not copied:
+            return "📝 There's no text on the clipboard. Copy something first, then ask again."
+        return _write_note(ctx, "Make notes on this:\n\n" + copied[:6000], "on what you copied")
+    if re.search(r"\b(?:save|keep|turn|put|make)\s+(?:that|it|what you (?:just )?said)\s+(?:as|in|into)\s+(?:a\s+)?notes?$|^note that$", t, re.I):
+        said = _last_reply(ctx)
+        if not said:
+            return "📝 I haven't said anything to save yet."
+        notelib.add(said)
+        return "📝 Saved what I said as a note."
+    m = re.search(r"\b(?:make|write|give)\s+(?:me\s+)?(?:some\s+|a few\s+)?notes\s+(?:on|about|for)\s+(.+)$|"
+                  r"\bwrite\s+(?:me\s+)?a\s+note\s+(?:on|about|explaining)\s+(.+)$", t, re.I)
+    if m:
+        topic = (m.group(1) or m.group(2)).strip()
+        return _write_note(ctx, f"Write a note about: {topic}", f"on {topic}")
+
+    # your own words, as you said them
     m = re.search(r"(?:take|make|add|write) (?:a )?note(?: that)?[:,]?\s+(.+)$|(?:jot|write) (?:that|this) down[:,]?\s+(.+)$", t, re.I)
     if m:
-        note = (m.group(1) or m.group(2)).strip()
-        notes.append({"t": time.time(), "text": note})
-        _save(ctx, data)
-        return f"📝 Noted: {note}"
-    if re.search(r"\b(?:read|what are|show|list) (?:me )?(?:my |the )?notes\b|\bmy notes\b", t, re.I):
-        if not notes:
-            return "📝 No notes yet. Say \"take a note: …\""
-        return "📝 " + " · ".join(n["text"] for n in notes[-8:])
-    if re.search(r"\b(?:clear|delete|erase) (?:all )?(?:my |the )?notes\b", t, re.I):
-        if not notes:
-            return "📝 There are no notes to clear."
+        note = notelib.add((m.group(1) or m.group(2)).strip())
+        return f"📝 Noted: {note['text']}"
 
-        def wipe():
-            d = _load(ctx)
-            d["notes"] = []
-            _save(ctx, d)
-            return "📝 Notes cleared."
-        return ctx.confirm(f"📝 Clear your {len(notes)} note{'s' * (len(notes) != 1)}?", wipe)
+    # finding, reading and deleting
+    m = re.search(r"\b(?:delete|remove|erase|forget)\s+(?:my |the )?note\s+(?:about|on|with|that says)\s+(.+)$", t, re.I)
+    if m:
+        found = notelib.find(m.group(1))
+        if not found:
+            return f"📝 I don't have a note about {m.group(1)}."
+        if len(found) > 1:
+            return f"📝 {len(found)} notes match: " + " · ".join(notelib.title(n) for n in found[:6]) + ". Say a bit more?"
+        n = found[0]
+        return ctx.confirm(f"📝 Delete your note \"{notelib.title(n)}\"?",
+                           lambda: "📝 Deleted." if notelib.delete(n["id"]) else "📝 It was already gone.")
+    m = re.search(r"\b(?:read|show|open|find|what'?s in|what does)\s+(?:me\s+)?(?:my |the )?note\s+(?:about|on|with|that says)\s+(.+?)(?:\s+say)?$", t, re.I)
+    if m:
+        found = notelib.find(m.group(1))
+        if not found:
+            return f"📝 I don't have a note about {m.group(1)}."
+        more = f"\n(and {len(found) - 1} more: " + " · ".join(notelib.title(n) for n in found[1:5]) + ")" if len(found) > 1 else ""
+        return "📝 " + found[0]["text"] + more
+    if re.search(r"\b(?:clear|delete|erase) (?:all )?(?:of )?(?:my |the )?notes\b", t, re.I):
+        have = notelib.everything()
+        if not have:
+            return "📝 There are no notes to clear."
+        return ctx.confirm(f"📝 Clear all {len(have)} note{'s' * (len(have) != 1)}? They go from your phone too.",
+                           lambda: f"📝 Cleared {notelib.clear()} notes.")
+    if re.search(r"\b(?:read|what are|show|list) (?:me )?(?:all )?(?:of )?(?:my |the )?notes\b|\bmy notes\b", t, re.I):
+        have = notelib.everything()
+        if not have:
+            return "📝 No notes yet. Say \"take a note: …\", or \"make notes on …\" and I'll write some."
+        if len(have) == 1:
+            return "📝 " + have[0]["text"]
+        return (f"📝 {len(have)} notes: " + " · ".join(notelib.title(n) for n in have[:15]) + (" …" if len(have) > 15 else "")
+                + "\nSay \"show my note about …\" to read one.")
+    return None
+
+
+def run(text, match, ctx):
+    t = text.strip().rstrip(".!?")
+    if re.search(r"\bnotes?\b|(?:jot|write) (?:that|this) down", t, re.I):
+        said = _notes(text, ctx)
+        if said is not None:
+            return said
+    data = _load(ctx)
+    lists = data.setdefault("lists", {})
 
     m = re.search(r"\badd\s+(.+?)\s+to\s+(?:my |the )?([\w\- ]+?)\s*list\b", t, re.I)
     if m:

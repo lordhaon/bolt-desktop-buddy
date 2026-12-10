@@ -47,6 +47,8 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     private val input: EditText
     val view: LinearLayout
     private var streamStart = -1
+    /** What he said last ("save that as a note"). */
+    private var lastSaid = ""
     /** Working on an answer. */
     var busy = false
         private set
@@ -114,6 +116,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     }
 
     fun boltSays(text: String, speak: Boolean = true) {
+        lastSaid = text
         add(Prefs.name, text, "#7dffb0")
         val svc = BoltService.instance
         if (svc != null) svc.say(text, 6, speak) else if (speak) Voice.say(text)
@@ -167,7 +170,8 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         when {
             low == "/help" -> return note("Try: remind me in 20 minutes to check the oven · remind me every day at 9am to take my meds · " +
                 "what are my reminders · do a backflip · show off · tell Sam I'm on my way · message mom: dinner? · " +
-                "let Lotl know dinner's ready · ask Sam what's up · say hi to Sam · find the insurance PDF and send it to me · check for updates · /clear")
+                "let Lotl know dinner's ready · ask Sam what's up · take a note: call the plumber · make notes on volcanoes · " +
+                "make notes on what I copied · show my notes ·say hi to Sam · find the insurance PDF and send it to me · check for updates · /clear")
             low == "/clear" -> { Ai.history.clear(); log.clear(); return note("Memory wiped. Who are you again?") }
             Regex("\\b(?:what are|list|show)\\b.*\\breminders?\\b|^/reminders$").containsMatchIn(low) -> return listReminders()
             Regex("^/?(?:forget|delete|cancel)\\s+(?:reminder\\s+)?(\\d+)$").find(low) != null -> {
@@ -212,6 +216,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             }
             null -> {}
         }
+        Parse.note(text)?.let { return noteCmd(it) }
         when (val r = Parse.reminder(text)) {
             is Parse.Rem.Ok -> return setReminder(r)
             Parse.Rem.NoTime -> {
@@ -238,7 +243,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     }
 
     /** Ask the bot on your PC. If it isn't something he does there, `otherwise`. */
-    private fun askPc(text: String, file: Boolean, otherwise: () -> Unit) {
+    private fun askPc(text: String, file: Boolean, done: (() -> Unit)? = null, otherwise: () -> Unit) {
         if (busy) return note("Hang on, I'm still busy…")
         busy = true
         if (file) note("🔎 Asking the PC…")
@@ -253,6 +258,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
                     else if (o == null || !o.optBoolean("handled")) otherwise()
                     else {
                         boltSays(o.optString("say"))
+                        done?.invoke()
                         val a = o.optJSONArray("files")
                         if (a != null && a.length() > 0) pick(home, (0 until a.length()).map { a.getJSONObject(it) })
                     }
@@ -312,6 +318,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             BoltService.instance?.sayStream(sofar)
         }, onDone = { full ->
             busy = false
+            lastSaid = full
             log.replace(streamStart, log.length, full + "\n"); refresh()
             BoltService.instance?.say(full, 8) ?: Voice.say(full)
         }, onError = { err ->
@@ -320,6 +327,67 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             if (voice) Voice.say("I can't reach my brain right now.")
         })
     }
+
+    // ------------------------------------------------------------ notes
+    /** Notes (Parse.note): kept here and shared with the PC. Ones Bolt writes use the PC's AI when it's there, else this phone's. */
+    private fun noteCmd(n: Parse.Note) {
+        when (n) {
+            is Parse.Note.Take -> {
+                if (n.text.isBlank()) return boltSays("What should I write down?")
+                boltSays("📝 Noted: ${Prefs.addNote(n.text).text}")
+            }
+            is Parse.Note.Open -> {
+                val all = Prefs.notes()
+                val found = Parse.findNotes(n.find, all)
+                when {
+                    all.isEmpty() -> boltSays("📝 No notes yet. Say \"take a note: …\", or \"make notes on …\" and I'll write some.")
+                    found.isEmpty() -> boltSays("📝 I don't have a note about ${n.find}.")
+                    else -> {
+                        boltSays(if (found.size == 1) "📝 ${found[0].text}" else "📝 Here are your notes.", speak = false)
+                        act.startActivity(Intent(act, NotesActivity::class.java).putExtra("find", n.find))
+                    }
+                }
+            }
+            Parse.Note.SaveThat -> {
+                if (lastSaid.isBlank()) return boltSays("📝 I haven't said anything to save yet.")
+                Prefs.addNote(lastSaid)
+                boltSays("📝 Saved what I said as a note.")
+            }
+            Parse.Note.Copied -> {
+                val copied = clipboardText()
+                if (copied.isEmpty()) return boltSays("📝 There's no text on the clipboard. Copy something first, then ask again.")
+                writeNote("Make notes on this:\n\n" + copied.take(6000), "on what you copied",
+                    "make notes on the following text: " + copied.take(3000).replace(Regex("\\s+"), " "))
+            }
+            is Parse.Note.Write -> writeNote("Write a note about: ${n.topic}", "on ${n.topic}", "make notes on ${n.topic}")
+        }
+    }
+
+    private fun writeNote(ask: String, what: String, pcAsk: String) {
+        if (busy) return note("Hang on, I'm still thinking…")
+        val here = {
+            busy = true
+            note("📝 Writing…")
+            Ai.note(ask, onDone = { got ->
+                busy = false
+                val text = NoteItem.clean(got)
+                if (text.isEmpty()) boltSays("📝 I couldn't think of anything to write $what.")
+                else {
+                    Prefs.addNote(text)
+                    boltSays("📝 Here are my notes $what (saved${if (Sync.on) ", and on your PC too" else ""}):\n$text", speak = false)
+                }
+            }, onError = { err -> busy = false; boltSays("📝 I couldn't write notes $what. $err", speak = false) })
+        }
+        if (Sync.on && BotLink.isOnline(Prefs.shareHome)) {
+            note("📝 Asking the PC to write it…")
+            askPc(pcAsk, false, done = { Sync.kick() }) { here() }      // the PC saves it, and a sync brings it here
+        } else here()
+    }
+
+    private fun clipboardText(): String = try {
+        val cm = act.getSystemService(Activity.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(act)?.toString()?.trim().orEmpty()
+    } catch (_: Exception) { "" }
 
     // ------------------------------------------------------------ weather
     private fun weather(text: String) {

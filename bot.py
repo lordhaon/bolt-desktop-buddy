@@ -53,6 +53,7 @@ from secrets_store import set_secret
 import botlink
 from delivery import SEND_TO, DeliveryMixin
 from sharing import SharingMixin
+import notes as notelib
 from asking import AskingMixin
 from calendar_watch import CalendarMixin
 from pet_game import PetMixin, draw_hat
@@ -1230,7 +1231,10 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.apply_connections()
         self._stream_chat = stream_chat
         self.own_settings = set(DEFAULT_CONFIG)
+        import skills as skillslib
+        notelib.setup(REMINDERS_PATH.with_name("notes.json"), skillslib.DATA_DIR / "lists.json")    # before the Lists skill loads
         self.skill_mgr = SkillManager(self, save_config)
+        notelib.on_change = lambda: self.skill_mgr.ui.emit(self.stamp_shared)     # a note changed (any thread): tell the phone
         self.skill_mgr.reply.connect(self.on_skill_reply)
         self.menu_win = None
         self.notes = []            # recent Windows notifications: (time, app, title, body)

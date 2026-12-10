@@ -138,6 +138,7 @@
             android:windowSoftInputMode="adjustResize"
             android:label="Plugin" />
         <activity android:name=".SignalsActivity" android:exported="false" android:label="Nearby signals" />
+        <activity android:name=".NotesActivity" android:exported="false" android:label="Notes" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".SettingsActivity" android:exported="false" android:label="Settings" />
         <activity
             android:name=".GameActivity"

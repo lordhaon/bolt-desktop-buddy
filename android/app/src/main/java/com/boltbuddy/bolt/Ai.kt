@@ -48,6 +48,16 @@ object Ai {
         stream(msgs, {}, onDone, onError, temperature = 1.1)
     }
 
+    /** Write a note (the PC's skills/lists.py WRITER): a title line, then short points. */
+    const val WRITER = "You write short, useful notes. Reply with only the note: a short title on the first line (no # or quotes), then 3 to " +
+        "8 short points, each on its own line starting with \"• \". Plain text, no intro and no sign-off."
+
+    fun note(ask: String, onDone: (String) -> Unit, onError: (String) -> Unit) {
+        val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", WRITER))
+            .put(JSONObject().put("role", "user").put("content", ask))
+        stream(msgs, {}, { full -> onDone(full.removePrefix("```").removeSuffix("```").trim()) }, onError, temperature = 0.4)
+    }
+
     private fun stream(msgs: JSONArray, onToken: (String) -> Unit, onDone: (String) -> Unit, onError: (String) -> Unit,
                        temperature: Double? = null) {
         Thread {
