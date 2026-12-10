@@ -60,7 +60,7 @@ card shows.
 - **Left-click** the bot: open or close the chat. If it's showing an alert, clicking dismisses the alert.
 - **Right-click** the bot: the **quick wheel**. Eight choices fan out around him (in an arc above him when he's on the
   taskbar): Chat, Talk, Take a note, Remind me, Focus, Menu, Come here and Tricks (which opens a wheel of tricks).
-  Point and click, or press 1–8. Esc goes back or closes it. Click him in the middle, or Shift+right-click, for the
+  Point and click, or press 1–8. Esc goes back or closes it. Take a note opens the notepad on a fresh page. Click him in the middle, or Shift+right-click, for the
   full list (mute, plugin items, Quit). Turn the wheel off in Settings to get the plain list back.
 - **The menu window** (wheel → **Menu**): pages grouped into *Every day* (Reminders, Notes, Focus, Habits, Calendar),
   *Do things* (Routines, Shortcuts, Scripts, Clipboard) and *Bolt* (Look and voice, Skills, Play, Friends & phone,
@@ -162,7 +162,8 @@ pulls out a microphone, and blue sound bars bounce as you talk. When you stop, h
 - Say it in two steps ("Hey Bolt" … "remind me in 10 minutes to check the oven") or in one breath
   ("Okay Bolt, open spotify"). Anything you can type works: reminders, opening apps, chat.
 - To back out, say "never mind" or "cancel".
-- **Talk** on the quick wheel (or `/listen`) skips the wake word.
+- **Talk** on the quick wheel, the 🎙 button beside the chat box (or `/listen`) skips the wake word. The button turns red
+  while he listens and yellow while he works out what you said.
 - Turn it off with **Listen for "Hey Bolt"** in the menu or `/listen off`.
 - Mic: `/listen mics` lists them, and `/listen mic razer` picks one. `mic_device` in config holds the choice, and empty means the Windows default.
 - If he wakes up by accident, raise `wake_sensitivity` (default 0.6). If he misses you, lower it.
@@ -289,6 +290,15 @@ with your AI:
 
 Then "read my notes" lists them, "show my note about the plumber" reads one, and "delete my note about the plumber" asks before
 it goes. Notes are saved in `notes.json` and are on your phone too (with sharing on), where you can read, search and edit them.
+
+**The notepad 📒:** your notes as pages of a lined paper pad that pops up beside him.
+- It opens on its own when he makes a note, on that note's page. Turn that off with `"notepad_popup": false` in config.
+- "open my notepad", **Open notepad** on the Notes page, or **Take a note** on the quick wheel (a fresh page).
+- Flip with ◀ ▶ (or Alt+Left/Right, Ctrl+PgUp/PgDn, or the mouse wheel over the arrows). Page 1 is your oldest note.
+- Write on any page to add to it; it saves as you type. **＋** (Ctrl+N) starts a new page and 🗑 tears one out.
+- Or say it: "add to my note about the plumber: he's coming at 10", "add bring the ladder to my note about the plumber",
+  or "add to this note: …" (the page that's open, or your newest note). On a list of points it adds a point.
+- It's the same notes as the Notes page and your phone, and follows along when they change.
 Anything no skill handles goes to the chat AI as usual.
 
 - **Open my stuff:** a name can open several apps, websites, folders and files. Set them up in **Menu** → **Shortcuts**, or by voice (for a file or folder, copy it in Explorer first). Your names are in `skills/data/my_stuff.json`.

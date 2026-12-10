@@ -66,7 +66,7 @@ class QuickWheel(QWidget):
         return [
             ("Chat", "chat", b.toggle_chat),
             ("Talk", "talk", b.listen_now),
-            ("Take a note", "note", lambda: b.chat_with("take a note: ")),
+            ("Take a note", "note", lambda: b.show_notepad(new=True)),
             ("Remind me", "remind", lambda: b.chat_with("remind me ")),
             ("Focus page" if focus else "Focus 25 min", "focus", (lambda: b.open_menu("Focus")) if focus else (lambda: b.start_focus(25))),
             ("Menu", "menu", b.open_menu),

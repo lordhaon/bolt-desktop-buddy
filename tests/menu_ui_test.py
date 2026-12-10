@@ -173,8 +173,8 @@ assert wh.isVisible() and wh.stack[-1][0] == "Tricks" and len(wh.spots) == 8
 shot(wh, "wheel_tricks")
 key(wh, Qt.Key_Escape)
 assert wh.isVisible() and len(wh.stack) == 1
-key(wh, Qt.Key_3, "3")                                          # Take a note: the chat box, ready for the rest
-assert not wh.isVisible() and b.chat.isVisible() and b.chat.input.text() == "take a note: ", b.chat.input.text()
+key(wh, Qt.Key_4, "4")                                          # Remind me: the chat box, ready for the rest
+assert not wh.isVisible() and b.chat.isVisible() and b.chat.input.text() == "remind me ", b.chat.input.text()
 b.chat.close_box(); pump(0.2)
 
 from PySide6.QtWidgets import QWidget

@@ -1024,9 +1024,28 @@ class Portal(QWidget):
 
 
 # --------------------------------------------------------------------------- chat window
+MIC = "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"
+
+
+def line_icon(path, color, size=20):
+    """A stroke icon (24x24 path) as a QIcon."""
+    from PySide6.QtCore import QByteArray
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtSvg import QSvgRenderer
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="2" '
+           f'stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>')
+    pm = QPixmap(size * 2, size * 2)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    QSvgRenderer(QByteArray(svg.encode())).render(p)
+    p.end()
+    return QIcon(pm)
+
+
 class ChatBox(QWidget):
     send = Signal(str)
     closed = Signal()
+    talk = Signal()            # the mic button
 
     def __init__(self, title):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -1057,9 +1076,31 @@ class ChatBox(QWidget):
         self.input.setStyleSheet("QLineEdit{background:#0f1720;color:#e6edf3;border:1px solid #3a8fd1;"
                                  "border-radius:8px;padding:6px;font:10pt 'Segoe UI';}")
         self.input.returnPressed.connect(self._send)
-        lay.addWidget(self.input)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(self.input, 1)
+        self.mic = QPushButton()
+        self.mic.setFixedSize(36, 32)
+        self.mic.setCursor(Qt.PointingHandCursor)
+        self.mic.setToolTip("Talk instead of typing")
+        self.mic.setAccessibleName("Talk")
+        self.mic.clicked.connect(lambda: (self.set_mic("on"), self.talk.emit()))
+        row.addWidget(self.mic)
+        lay.addLayout(row)
+        self.set_mic("")
         self.ambient = themes.Ambient(self, 10)
         themes.track(self, decor=False)
+
+    def set_mic(self, state):
+        """"" waiting, "on" listening, "think" working out what you said."""
+        self.mic_state = state
+        colors = {"on": ("#ff6b6b", "#3a1f24", "#ff6b6b"), "think": ("#ffd34d", "#2f2a18", "#ffd34d")}
+        ink, bg, edge = colors.get(state, ("#e6edf3", "#0f1720", "#3a8fd1"))
+        self.mic.setIcon(line_icon(MIC, ink))
+        self.mic.setToolTip({"on": "Listening… (click to start again)", "think": "Working out what you said…"}.get(state, "Talk instead of typing"))
+        self.mic.setStyleSheet(f"QPushButton{{background:{bg};border:1px solid {edge};border-radius:8px;}}"
+                               f"QPushButton:hover{{border-color:#6ec6ff;}}")
+        themes.skin(self.mic)
 
     def _send(self):
         t = self.input.text().strip()
@@ -1137,6 +1178,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
                                      facing=lambda: self.facing)
         self.customizer = None
         self.wheel = None
+        self.notepad = None
         self.voice = voicelib.Voice(self.cfg, on_start=lambda d: setattr(self, "talk_until", time.time() + d))
         self.setCursor(Qt.PointingHandCursor)
 
@@ -1203,6 +1245,10 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
                                            float(self.cfg.get("wake_sensitivity", 0.6)),
                                            is_busy=lambda: time.time() < self.talk_until + 0.4)
         self.listener.ready.connect(self.on_listen_ready)
+        self.listener.ready.connect(lambda err: self._mic("") if err else None)
+        self.listener.woke.connect(lambda _: self._mic("on"))
+        self.listener.thinking.connect(lambda: self._mic("think"))
+        self.listener.heard.connect(lambda _: self._mic(""))
         self.listener.woke.connect(self.on_wake)
         self.listener.level.connect(lambda v: setattr(self, "mic_level", v))
         self.listener.thinking.connect(self.on_listen_thinking)
@@ -1256,6 +1302,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.pending_convo = False
         self.chat = ChatBox(self.chat_title())
         self.chat.send.connect(self._typed)       # looks the real one up each time, so a plugin can wrap it
+        self.chat.talk.connect(self.listen_now)
         self.chat.closed.connect(lambda: None if self.task_active else self.set_state("idle", 40))
 
         self.reminders = self.load_reminders()
@@ -2419,6 +2466,17 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
             from quick_wheel import QuickWheel
             self.wheel = QuickWheel(self)
         self.wheel.open_for(self)
+
+    def _mic(self, state):
+        if getattr(self, "chat", None) is not None:
+            self.chat.set_mic(state)
+
+    def show_notepad(self, nid=None, new=False):
+        """The notepad (notepad.py) beside him: on note nid, a fresh page, or the newest page."""
+        if self.notepad is None:
+            from notepad import NotePad
+            self.notepad = NotePad(self)
+        self.notepad.open_at(nid, new, near=self)
 
     def chat_with(self, start):
         """Open the chat box with the start of a request typed in ("take a note: "), ready for the rest."""

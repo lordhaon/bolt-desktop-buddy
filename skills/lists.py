@@ -9,8 +9,9 @@ NAME = "Lists & notes"
 DESCRIPTION = "Shopping / to-do lists, and notes: ones you say, and ones Bolt writes for you. Notes are on your phone too."
 EXAMPLES = ["add milk to my shopping list", "what's on my shopping list", "remove milk from my shopping list",
             "clear my to-do list", "take a note: call the plumber", "read my notes", "make notes on photosynthesis",
-            "make notes on what I copied", "save that as a note", "show my note about the plumber", "delete my note about the plumber"]
-PATTERN = re.compile(r"\b(?:lists?|notes?|jot (?:that|this) down|write (?:that|this) down)\b", re.I)
+            "make notes on what I copied", "save that as a note", "show my note about the plumber", "delete my note about the plumber",
+            "open my notepad", "add to my note about the plumber: he's coming at 10", "add to this note: bring the ladder"]
+PATTERN = re.compile(r"\b(?:lists?|notes?|notepad|note ?pad|jot (?:that|this) down|write (?:that|this) down)\b", re.I)
 PRIORITY = 35
 WRITER = ("You write short, useful notes. Reply with only the note: a short title on the first line (no # or quotes), then 3 to "
           "8 short points, each on its own line starting with \"• \". Plain text, no intro and no sign-off.")
@@ -55,7 +56,8 @@ def _write_note(ctx, ask, what):
     got = notelib.clean(re.sub(r"^```\w*\n|\n```$", "", (got or "").strip()))
     if not got:
         return f"📝 I couldn't think of anything to write {what}."
-    notelib.add(got)
+    n = notelib.add(got)
+    _pad(ctx, n["id"])
     return f"📝 Here are my notes {what} (saved, and on your phone too):\n{got}"
 
 
@@ -67,6 +69,23 @@ def _copied(ctx):
         return (ctx.call_ui(read) or "").strip()
     except Exception:
         return ""
+
+
+def _pad(ctx, nid=None, new=False):
+    """Show the notepad on this page (on the PC, when you asked here: not from the phone or a routine)."""
+    bot = getattr(ctx, "bot", None)
+    if ctx.phone or ctx.auto or bot is None or not hasattr(bot, "show_notepad") or not bot.cfg.get("notepad_popup", True):
+        return
+    ctx.on_ui(lambda: bot.show_notepad(nid, new))
+
+
+def _add_to(note, extra):
+    """Add a line to a note: as a point if it's a list of points."""
+    lines = note["text"].split("\n")
+    extra = extra.strip()
+    if any(line.startswith("• ") for line in lines[1:]) and not extra.startswith("• "):
+        extra = "• " + extra
+    return notelib.update(note["id"], note["text"].rstrip() + "\n" + extra)
 
 
 def _last_reply(ctx):
@@ -89,7 +108,8 @@ def _notes(text, ctx):
         said = _last_reply(ctx)
         if not said:
             return "📝 I haven't said anything to save yet."
-        notelib.add(said)
+        n = notelib.add(said)
+        _pad(ctx, n["id"])
         return "📝 Saved what I said as a note."
     m = re.search(r"\b(?:make|write|give)\s+(?:me\s+)?(?:some\s+|a few\s+)?notes\s+(?:on|about|for)\s+(.+)$|"
                   r"\bwrite\s+(?:me\s+)?a\s+note\s+(?:on|about|explaining)\s+(.+)$", t, re.I)
@@ -97,10 +117,54 @@ def _notes(text, ctx):
         topic = (m.group(1) or m.group(2)).strip()
         return _write_note(ctx, f"Write a note about: {topic}", f"on {topic}")
 
+    # the notepad
+    if re.search(r"\b(?:open|show|bring up|get|where'?s)\s+(?:me\s+)?(?:my |the |your )?(?:note ?pad|notes? ?book)\b|^(?:my |the )?note ?pad$", t, re.I):
+        bot = getattr(ctx, "bot", None)
+        if ctx.phone or bot is None or not hasattr(bot, "show_notepad"):
+            return "📝 The notepad is on the PC. On the phone, your notes are under 📝 Notes."
+        ctx.on_ui(lambda: bot.show_notepad())
+        n = len(notelib.everything())
+        return f"📒 Here's your notepad: {n} page{'s' * (n != 1)}." if n else "📒 Here's your notepad. Write on the first page!"
+
+    # adding to one: "add to my note about wifi: …", "add … to my note about wifi", "add to this note: …"
+    m = re.search(r"\badd\s+(?:this\s+|that\s+)?(?:to|onto)\s+(?:my |the )?note\s+(?:about|on|called)\s+(.+?)[:,]\s*(.+)$", t, re.I)
+    about, extra = (m.group(1), m.group(2)) if m else (None, None)
+    if not m:
+        m = re.search(r"\badd\s+(.+?)\s+(?:to|onto)\s+(?:my |the )?note\s+(?:about|on|called)\s+(.+)$", t, re.I)
+        about, extra = (m.group(2), m.group(1)) if m else (None, None)
+    if m:
+        found = notelib.find(about)
+        if not found:
+            return f"📝 I don't have a note about {about}. Say \"take a note: …\" to start one."
+        if len(found) > 1:
+            return f"📝 {len(found)} notes match: " + " · ".join(notelib.title(n) for n in found[:6]) + ". Say a bit more?"
+        n = _add_to(found[0], extra)
+        _pad(ctx, n["id"])
+        return f"📝 Added to \"{notelib.title(n)}\": {extra.strip()}"
+    m = (re.search(r"\badd\s+(?:to|onto)\s+(?:this|that|the last|my last|the) (?:note|page)[:,]?\s+(.+)$", t, re.I)
+         or re.search(r"\badd\s+(.+?)\s+(?:to|onto)\s+(?:this|that|the last|my last) (?:note|page)$", t, re.I))
+    if m:
+        have = notelib.everything()
+        if not have:
+            return "📝 There's no note to add to yet. Say \"take a note: …\" first."
+        bot = getattr(ctx, "bot", None)
+        pad = getattr(bot, "notepad", None) if bot is not None else None
+        showing = None
+        if pad is not None and not ctx.phone:
+            try:
+                showing = ctx.call_ui(lambda: pad.cur if pad.isVisible() else None)
+            except Exception:
+                showing = None
+        target = next((n for n in have if n["id"] == showing), have[0])        # the page on the pad, or the newest note
+        n = _add_to(target, m.group(1))
+        _pad(ctx, n["id"])
+        return f"📝 Added to \"{notelib.title(n)}\": {m.group(1).strip()}"
+
     # your own words, as you said them
     m = re.search(r"(?:take|make|add|write) (?:a )?note(?: that)?[:,]?\s+(.+)$|(?:jot|write) (?:that|this) down[:,]?\s+(.+)$", t, re.I)
     if m:
         note = notelib.add((m.group(1) or m.group(2)).strip())
+        _pad(ctx, note["id"])
         return f"📝 Noted: {note['text']}"
 
     # finding, reading and deleting
@@ -120,6 +184,7 @@ def _notes(text, ctx):
         if not found:
             return f"📝 I don't have a note about {m.group(1)}."
         more = f"\n(and {len(found) - 1} more: " + " · ".join(notelib.title(n) for n in found[1:5]) + ")" if len(found) > 1 else ""
+        _pad(ctx, found[0]["id"])
         return "📝 " + found[0]["text"] + more
     if re.search(r"\b(?:clear|delete|erase) (?:all )?(?:of )?(?:my |the )?notes\b", t, re.I):
         have = notelib.everything()
@@ -140,7 +205,7 @@ def _notes(text, ctx):
 
 def run(text, match, ctx):
     t = text.strip().rstrip(".!?")
-    if re.search(r"\bnotes?\b|(?:jot|write) (?:that|this) down", t, re.I):
+    if re.search(r"\bnotes?\b|\bnote ?pad\b|(?:jot|write) (?:that|this) down", t, re.I):
         said = _notes(text, ctx)
         if said is not None:
             return said

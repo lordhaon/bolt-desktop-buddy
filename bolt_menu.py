@@ -1542,7 +1542,7 @@ class NotesPage(Page):
     def build(self):
         self.find = QLineEdit(placeholderText="Find a note…")
         self.find.textChanged.connect(lambda _: self.fill())
-        self.lay.addLayout(row((self.find, 1), button("New note", self.new, True)))
+        self.lay.addLayout(row((self.find, 1), button("Open notepad", self.pad), button("New note", self.new, True)))
         body = QHBoxLayout()
         self.list = QListWidget()
         self.list.setFixedWidth(250)
@@ -1569,6 +1569,13 @@ class NotesPage(Page):
         self.undo_timer = QTimer(self, singleShot=True, interval=10_000, timeout=self.undo_bar.hide)
         self.cur, self.start, self.gone = None, "", None
         self.setMinimumHeight(440)
+
+    def pad(self):
+        """The flip-through notepad, on the note shown here."""
+        if self.dirty():
+            self.save(quiet=True)
+        self.win.hide()
+        self.bot.show_notepad(self.cur)
 
     def dirty(self):
         return notelib.clean(self.edit.toPlainText()) != notelib.clean(self.start)
