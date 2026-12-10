@@ -155,6 +155,9 @@ class FocusMixin:
             self._save_focus()
             return self.say("Your focus session ran out while I was off, so I didn't count it.", 6)
         self._log_focus(f["mins"], 1)
+        if hasattr(self, "did"):
+            self.did("focus_min", int(f["mins"]))
+            self.did("focus")
         last = f["round"] >= f["rounds"]
         if f["brk"]:
             f.update(phase="break", end=time.time() + f["brk"] * 60)

@@ -299,6 +299,25 @@ it goes. Notes are saved in `notes.json` and are on your phone too (with sharing
 - Or say it: "add to my note about the plumber: he's coming at 10", "add bring the ladder to my note about the plumber",
   or "add to this note: …" (the page that's open, or your newest note). On a list of points it adds a point.
 - It's the same notes as the Notes page and your phone, and follows along when they change.
+- **Share a page with a bot friend:** 👥 on the notepad, or "share this page with Sam". You both see it and can both write on it;
+  the latest change wins. Pick 👥 again (or "stop sharing this page") to stop: they keep their copy. Only pages you share go,
+  never your other notes, and a friend who's away gets it when they're back. Edits from your phone go too (through the PC).
+
+**Your day 🔥:** Bolt keeps count of the real things you get done: focus sessions, reminders ticked off, habits and notes.
+- **Streaks:** a day with one of those keeps your streak going. 3, 7, 14, 30, 60 and 100 days in a row pay coins and XP for the pet
+  game (the same coins as on your phone). "what's my streak".
+- **"what did I do today?"** (or "how was my day", "what did I do yesterday"): what you got done, your streak, what's still to come.
+  He also looks back on your day by himself at 9 pm (Menu → Settings → Your day → *Evening recap*; `day_summary_at` in minutes).
+- **Moods:** a good morning the first time you're at the PC (with your streak and today's reminders), sleepy late at night
+  (yawns and more naps), a stretch break after two hours straight, and a worry when the laptop's battery is low. Never during a
+  focus session. Turn them off in Settings → Your day → *Moods*.
+- **Spot things I do often** (off until you turn it on in Settings → Your day, or say "start spotting my habits"): he notices
+  which apps you open and when, and after a few days suggests routines, like "You open Spotify around 9:00 am on weekdays.
+  Want me to open it for you then?", "…right after unlocking the PC", or two apps you open together. Say "make it a routine"
+  (or **Make it** in Settings) and it's a normal routine you can change in Menu → Routines; "no thanks" and he won't ask again.
+  "any routine ideas" lists them. It stays on this PC (`habit_watch.json`, 28 days): app names and times only, never window
+  titles, websites or anything you type. With it on, the recap also says which apps you spent most time in.
+  "forget what you've seen" wipes it; "stop spotting my habits" turns it off.
 Anything no skill handles goes to the chat AI as usual.
 
 - **Open my stuff:** a name can open several apps, websites, folders and files. Set them up in **Menu** → **Shortcuts**, or by voice (for a file or folder, copy it in Explorer first). Your names are in `skills/data/my_stuff.json`.
@@ -424,7 +443,8 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   - It's saved on the phone, and shared with your PC if you turn that on (`Pet.kt`, `PetArt.kt`, `GameActivity.kt`, `ShopActivity.kt`).
 - **On the phone:**
   - **Chat** by typing or with the 🎙 button. Replies show in his bubble and are spoken. (When he's roaming, tap him to chat.)
-  - **Long-press** for tricks and the menu.
+  - **Long-press** for his menu: round buttons for Chat, Talk, Take a note, Remind me, Notes, Routines, Tricks and Settings,
+    then the rest in groups (Every day, Do things, and his own), with counts for your notes and reminders. Tap **Tricks** to show them.
   - **Drag and drop** him: he crashes, or catches himself with the rocket boots.
 - **Robot or animal:** under **3. Look**, pick a **Buddy**: the robot, Scout, Kettle, Gyro, Orbit, Crab, Tele, an axolotl, a bunny or a frog, each in the PC's colors.
   Animals look and act like they do on the PC: tiny fairy wings and a sparkle trail instead of rocket boots, a magic wand, their own lines when dropped or caught, a plain voice, and the AI knows what kind of animal it is.
@@ -442,6 +462,13 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   they're the same notes as the PC's: change one on either and the other follows (the latest change wins, and a deleted note stays deleted).
   In **💬 Chat**: "take a note: …" works even away from the PC. "make notes on volcanoes" and "make notes on what I copied" (the phone's
   clipboard) are written by the PC's AI when it's in reach, otherwise by the phone's.
+- **Notepad (📒):** your notes as pages of a lined paper pad, the same as the PC's notepad. Long-press Bolt → **Take a note**
+  (a fresh page) or **Notepad**, tap **📒 Notepad** on the Notes screen, or say "open my notepad".
+  - Swipe sideways (or tap ◀ ▶) to flip. Page 1 is your oldest note. Write on a page to add to it; it saves as you type.
+  - **＋ Page** starts a new one, 🗑 tears one out, and 🎙 adds a line you say.
+  - It opens on its own on the note he just made, typed in Chat. Turn that off in Settings (*Open the notepad when he makes a note*).
+  - In Chat: "add to my note about the plumber: he's coming at 10", "add bring cash to my note about the plumber", or
+    "add to this note: …" (the page open on the pad, or your newest note). On a list of points it adds a point.
 - **Nearby signals (📡):** long-press Bolt → **Nearby signals**, or ask "what Wi-Fi is nearby". It lists the Wi-Fi and Bluetooth around you with their strength, your paired devices and their battery.
   Tap one to start a routine with it, see a live strength meter (for finding a lost device), pair, connect (Android's own panel does that), or make your own device beep if it knows how (many key finders do).
 - **Routines on the phone (📋):** several things in one go, started by name, or by themselves (with days and hours if you like, and **Quietly** to show them without saying them):

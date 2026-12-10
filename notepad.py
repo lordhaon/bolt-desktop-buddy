@@ -3,7 +3,7 @@ Ctrl+PgUp/PgDn), write on any page to add to it, + for a new page. It saves as y
 the Notes page and your phone (notes.py). Page 1 is your oldest note; it opens on the newest, or the one you asked for."""
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QTextOption
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QTextEdit, QVBoxLayout, QWidget
 
 import notes as notelib
 import themes
@@ -95,10 +95,15 @@ class NotePad(QWidget):
         self.title = QLabel("📒 Notepad")
         self.title.setStyleSheet("color:#e6edf3;font-weight:600;font-size:14px;")
         top.addWidget(self.title)
+        self.with_ = QLabel("")                  # who this page is shared with
+        self.with_.setStyleSheet("color:#7dffb0;font-size:12px;")
+        top.addWidget(self.with_)
         top.addStretch(1)
         self.saved = QLabel("")
         self.saved.setStyleSheet("color:#8f98a8;font-size:12px;")
         top.addWidget(self.saved)
+        self.share = self._btn("👥", self._share_menu, "Share this page with a bot friend")
+        top.addWidget(self.share)
         close = self._btn("×", self.close_pad, "Close (Esc)")
         close.setStyleSheet(close.styleSheet() + "QPushButton{font-size:18px;}")
         top.addWidget(close)
@@ -163,7 +168,50 @@ class NotePad(QWidget):
         self.next.setEnabled(self.i < len(self.pages) - 1)
         self.bin.setEnabled(n is not None or bool(self.edit.toPlainText()))
         self.saved.setText("")
+        self._shared()
         self.sheet.update()
+
+    # ---------------------------------------------------------------- sharing with bot friends (page_share.py)
+    def _shared(self):
+        pages = getattr(self.bot, "pages", None)
+        who = pages.who(self.cur) if pages is not None and self.cur else ""
+        self.with_.setText(f"👥 {who}" if who else "")
+        self.with_.setToolTip(f"Shared with {who}: you can both write on it" if who else "")
+
+    def _share_menu(self):
+        pages = getattr(self.bot, "pages", None)
+        if pages is None:
+            return
+        if self.cur is None:
+            self.save()
+        if self.cur is None:
+            return self.saved.setText("Write something first")
+        friends = pages.friends()
+        m = QMenu(self)
+        themes.skin(m)
+        if not friends:
+            a = m.addAction("No bot friends yet: pair with one in Menu → Bot friends")
+            a.setEnabled(False)
+        on = set(pages.shared_with(self.cur))
+        for fid, name in sorted(friends.items(), key=lambda kv: kv[1].lower()):
+            a = m.addAction(("✓ " if fid in on else "") + f"{name}" + ("" if self.bot.link.is_online(fid) else "  (away)"))
+            a.triggered.connect(lambda _=False, f=fid: self._toggle_share(f))
+        if on:
+            m.addSeparator()
+            m.addAction("Stop sharing with everyone").triggered.connect(lambda: self._toggle_share(None))
+        m.exec(self.share.mapToGlobal(self.share.rect().bottomLeft()))
+
+    def _toggle_share(self, fid):
+        import threading
+        pages = self.bot.pages
+        if fid is None or fid in pages.shared_with(self.cur):
+            pages.unshare(self.cur, fid)
+            self.saved.setText("Stopped sharing")
+        else:
+            pages.share(self.cur, fid)
+            threading.Thread(target=pages.tick, daemon=True).start()
+            self.saved.setText(f"Shared with {self.bot.link.display(fid)}")
+        self._shared()
 
     def _turn(self, way):
         """The page lifts up and away (forward) or drops back in (back), like a top-bound pad."""

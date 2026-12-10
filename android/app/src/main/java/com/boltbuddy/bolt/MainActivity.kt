@@ -82,7 +82,7 @@ class MainActivity : Activity() {
         act("🎾", "Ball") { withBuddy { throwBall() } }
         act("🎮", "Games") { games(it) }
         nap = act("😴", "Nap") { withBuddy { toggleNap() } }
-        act("🤸", "Tricks") { startActivity(Intent(this, MenuActivity::class.java)) }
+        act("🤸", "Tricks") { startActivity(Intent(this, MenuActivity::class.java).putExtra("tricks", true)) }
         act("🛍", "Shop") { startActivity(Intent(this, ShopActivity::class.java)) }
 
         updateBtn = Button(this).apply { tag = "go"; visibility = View.GONE; setOnClickListener { startActivity(Intent(this@MainActivity, UpdateActivity::class.java)) } }

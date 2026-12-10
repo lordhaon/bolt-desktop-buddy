@@ -334,7 +334,34 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         when (n) {
             is Parse.Note.Take -> {
                 if (n.text.isBlank()) return boltSays("What should I write down?")
-                boltSays("📝 Noted: ${Prefs.addNote(n.text).text}")
+                val made = Prefs.addNote(n.text)
+                boltSays("📝 Noted: ${made.text}")
+                pad(made.id)
+            }
+            Parse.Note.Pad -> {
+                val count = Prefs.notes().size
+                boltSays(if (count == 0) "📒 Here's your notepad. Write on the first page!" else "📒 Here's your notepad: $count page${if (count == 1) "" else "s"}.", speak = false)
+                act.startActivity(NotepadActivity.open(act))
+            }
+            is Parse.Note.AddTo -> {
+                val found = Parse.findNotes(n.about, Prefs.notes())
+                when {
+                    found.isEmpty() -> boltSays("📝 I don't have a note about ${n.about}. Say \"take a note: …\" to start one.")
+                    found.size > 1 -> boltSays("📝 ${found.size} notes match: " + found.take(6).joinToString(" · ") { it.title } + ". Say a bit more?")
+                    else -> {
+                        val got = Prefs.addToNote(found[0], n.extra)
+                        boltSays("📝 Added to \"${got.title}\": ${n.extra}")
+                        pad(got.id)
+                    }
+                }
+            }
+            is Parse.Note.AddThis -> {
+                val all = Prefs.notes()
+                if (all.isEmpty()) return boltSays("📝 There's no note to add to yet. Say \"take a note: …\" first.")
+                val target = all.firstOrNull { it.id == NotepadActivity.showing } ?: all.first()      // the page on the pad, or the newest note
+                val got = Prefs.addToNote(target, n.extra)
+                boltSays("📝 Added to \"${got.title}\": ${n.extra}")
+                pad(got.id)
             }
             is Parse.Note.Open -> {
                 val all = Prefs.notes()
@@ -350,8 +377,9 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             }
             Parse.Note.SaveThat -> {
                 if (lastSaid.isBlank()) return boltSays("📝 I haven't said anything to save yet.")
-                Prefs.addNote(lastSaid)
+                val made = Prefs.addNote(lastSaid)
                 boltSays("📝 Saved what I said as a note.")
+                pad(made.id)
             }
             Parse.Note.Copied -> {
                 val copied = clipboardText()
@@ -361,6 +389,18 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             }
             is Parse.Note.Write -> writeNote("Write a note about: ${n.topic}", "on ${n.topic}", "make notes on ${n.topic}")
         }
+    }
+
+    /** Show the notepad on this note (Settings → "Open the notepad on new notes" turns it off). Not mid voice chat: he's still talking with you. */
+    private fun pad(id: String) {
+        if (!Prefs.notepadPopup || voice || id.isEmpty()) return
+        act.startActivity(NotepadActivity.open(act, id))
+    }
+
+    /** Open the chat box with these words typed in, ready for the rest ("remind me "). */
+    fun prefill(start: String) {
+        input.setText(start); input.setSelection(start.length); input.requestFocus()
+        act.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
     }
 
     private fun writeNote(ask: String, what: String, pcAsk: String) {
@@ -373,8 +413,9 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
                 val text = NoteItem.clean(got)
                 if (text.isEmpty()) boltSays("📝 I couldn't think of anything to write $what.")
                 else {
-                    Prefs.addNote(text)
+                    val made = Prefs.addNote(text)
                     boltSays("📝 Here are my notes $what (saved${if (Sync.on) ", and on your PC too" else ""}):\n$text", speak = false)
+                    pad(made.id)
                 }
             }, onError = { err -> busy = false; boltSays("📝 I couldn't write notes $what. $err", speak = false) })
         }

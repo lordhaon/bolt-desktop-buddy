@@ -14,6 +14,7 @@ Protocol (plain enough for the phone app to implement too):
       POST /upload/<token>/<i>   body = frames: [4-byte big-endian length][12-byte nonce + AES-GCM ciphertext]
       POST /hello           sealed {ts, n, text}       (a direct message between friends, up to 1000 characters)
       POST /sync            sealed {ts, n, rev, state?}  -> {ok, rev, state?}   only for your own devices (sync_core.py)
+      POST /page            sealed {page: {id, text, c, u}, gone?} -> {ok}        a shared notepad page (page_share.py)
     Every sealed request may also carry "addrs": the sender's own IPv4 addresses (LAN, Tailscale/VPN...). Friends
     remember them, so once paired you can still reach each other from another network over a VPN.
     "sealed" = 12-byte nonce + AES-GCM(key, json), header X-Bolt-Id: <sender id>, AAD = the request path.
@@ -198,6 +199,7 @@ class BotLink(QObject):
         self._pair_busy = False
         self.server = None
         self.ask_handler = self.fetch_handler = self.run_handler = self.plugin_handler = None      # set by asking.py
+        self.page_handler = None                # set by page_share.py (via bot.py)
 
     # ------------------------------------------------------------ identity / friends
     @property
@@ -479,6 +481,8 @@ class BotLink(QObject):
             if not f.get("share"):
                 return h._reply(403, {"error": "sharing is off"})
             return h._reply(200, raw=self.seal(key, json.dumps(self.plugin_handler(fid, obj)).encode(), b"/plugin"))
+        if path == "/page" and self.page_handler and not f.get("share"):     # a shared notepad page (page_share.py)
+            return h._reply(200, raw=self.seal(key, json.dumps(self.page_handler(fid, obj)).encode(), b"/page"))
         if path == "/fetch" and self.fetch_handler:
             return self._srv_fetch(h, fid, key, obj)
         h._reply(404, {"error": "unknown"})

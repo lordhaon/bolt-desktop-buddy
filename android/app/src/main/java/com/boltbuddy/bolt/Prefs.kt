@@ -16,6 +16,13 @@ data class NoteItem(val id: String, val text: String, val c: Long, val u: Long) 
 
     companion object {
         fun clean(text: String) = text.replace("\r\n", "\n").trim().lines().joinToString("\n") { it.trimEnd() }.take(SyncCore.NOTE_LEN).trim()
+
+        /** A note with a line added: as a point ("• …") if the note is a list of points (the PC's _add_to). */
+        fun added(text: String, extra: String): String {
+            var x = extra.trim()
+            if (text.trim().lines().drop(1).any { it.startsWith("• ") } && !x.startsWith("• ")) x = "• $x"
+            return text.trimEnd() + "\n" + x
+        }
     }
 }
 
@@ -150,6 +157,15 @@ object Prefs {
     })
 
     fun deleteNote(id: String) = saveNotes(notes().filter { it.id != id })
+
+    /** Add a line to a note; returns the changed note. */
+    fun addToNote(n: NoteItem, extra: String): NoteItem {
+        editNote(n.id, NoteItem.added(n.text, extra))
+        return notes().firstOrNull { it.id == n.id } ?: n
+    }
+
+    /** Open the notepad when Bolt makes or shows a note (Settings can turn that off). */
+    var notepadPopup: Boolean get() = sp.getBoolean("notepad_popup", true); set(v) = put("notepad_popup", v)
 
     // ------------------------------------------------------------ import from the PC's QR code
     /** Returns a short summary of what was imported. Throws if it isn't a Bolt setup code. */

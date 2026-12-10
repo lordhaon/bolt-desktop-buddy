@@ -10,8 +10,9 @@ DESCRIPTION = "Shopping / to-do lists, and notes: ones you say, and ones Bolt wr
 EXAMPLES = ["add milk to my shopping list", "what's on my shopping list", "remove milk from my shopping list",
             "clear my to-do list", "take a note: call the plumber", "read my notes", "make notes on photosynthesis",
             "make notes on what I copied", "save that as a note", "show my note about the plumber", "delete my note about the plumber",
-            "open my notepad", "add to my note about the plumber: he's coming at 10", "add to this note: bring the ladder"]
-PATTERN = re.compile(r"\b(?:lists?|notes?|notepad|note ?pad|jot (?:that|this) down|write (?:that|this) down)\b", re.I)
+            "open my notepad", "add to my note about the plumber: he's coming at 10", "add to this note: bring the ladder",
+            "share this page with Sam", "stop sharing this page"]
+PATTERN = re.compile(r"\b(?:lists?|notes?|notepad|note ?pad|(?:this|that|the) page|jot (?:that|this) down|write (?:that|this) down)\b", re.I)
 PRIORITY = 35
 WRITER = ("You write short, useful notes. Reply with only the note: a short title on the first line (no # or quotes), then 3 to "
           "8 short points, each on its own line starting with \"• \". Plain text, no intro and no sign-off.")
@@ -117,6 +118,54 @@ def _notes(text, ctx):
         topic = (m.group(1) or m.group(2)).strip()
         return _write_note(ctx, f"Write a note about: {topic}", f"on {topic}")
 
+    # sharing a page with a bot friend (page_share.py)
+    m = (re.search(r"^(?:stop|quit) sharing\s+(?:this|that|the) (?:note|page)(?:\s+with\s+(.+))?$", t, re.I)
+         or re.search(r"^(?:share)\s+(?:this|that|the) (?:note|page)\s+with\s+(.+)$", t, re.I)
+         or re.search(r"^(?:share)\s+(?:my |the )?note\s+(?:about|on|called)\s+(.+?)\s+with\s+(.+)$", t, re.I)
+         or re.search(r"^(?:stop|quit) sharing\s+(?:my |the )?note\s+(?:about|on|called)\s+(.+?)(?:\s+with\s+(.+))?$", t, re.I)
+         or re.search(r"^who(?:'s| is)\s+(?:this|that|the) (?:note|page) shared with$", t, re.I))
+    if m:
+        bot = getattr(ctx, "bot", None)
+        pages = getattr(bot, "pages", None)
+        if ctx.phone or pages is None:
+            return "📒 Sharing pages with bot friends happens on the PC: open the notepad there and tap 👥."
+        stop = t.lower().startswith(("stop", "quit"))
+        about = m.group(1) if "note about" in t.lower() or "note on" in t.lower() or "note called" in t.lower() else None
+        who = (m.group(2) if about is not None else m.group(1)) if m.lastindex else None
+        if about is not None:
+            found = notelib.find(about)
+            if not found:
+                return f"📝 I don't have a note about {about}."
+            if len(found) > 1:
+                return f"📝 {len(found)} notes match: " + " · ".join(notelib.title(n) for n in found[:6]) + ". Say a bit more?"
+            note = found[0]
+        else:
+            have = notelib.everything()
+            pad = getattr(bot, "notepad", None)
+            showing = ctx.call_ui(lambda: pad.cur if pad is not None and pad.isVisible() else None)
+            note = next((n for n in have if n["id"] == showing), have[0] if have else None)
+            if note is None:
+                return "📝 There's no note to share yet."
+        title = notelib.title(note)
+        if t.lower().startswith("who"):
+            names = pages.who(note["id"])
+            return f"📒 \"{title}\" is shared with {names}." if names else f"📒 \"{title}\" isn't shared with anyone."
+        fid = pages.find_friend(who) if who else None
+        if who and not fid:
+            have = list(pages.friends().values())
+            return (f"📒 I don't have a bot friend called {who}." + (f" Your friends: {', '.join(have)}." if have
+                    else " Pair with a friend's Bolt first (Menu → Bot friends)."))
+        if stop:
+            gone = pages.unshare(note["id"], fid)
+            return (f"📒 Stopped sharing \"{title}\" with " + " and ".join(bot.link.display(f) for f in gone) + ". They keep their copy."
+                    if gone else f"📒 \"{title}\" wasn't shared.")
+        pages.share(note["id"], fid)
+        import threading
+        threading.Thread(target=pages.tick, daemon=True).start()
+        _pad(ctx, note["id"])
+        return f"📒 Shared \"{title}\" with {bot.link.display(fid)}. You can both write on it." + \
+            ("" if bot.link.is_online(fid) else " They're not around right now, so it goes when they're back.")
+
     # the notepad
     if re.search(r"\b(?:open|show|bring up|get|where'?s)\s+(?:me\s+)?(?:my |the |your )?(?:note ?pad|notes? ?book)\b|^(?:my |the )?note ?pad$", t, re.I):
         bot = getattr(ctx, "bot", None)
@@ -205,7 +254,7 @@ def _notes(text, ctx):
 
 def run(text, match, ctx):
     t = text.strip().rstrip(".!?")
-    if re.search(r"\bnotes?\b|\bnote ?pad\b|(?:jot|write) (?:that|this) down", t, re.I):
+    if re.search(r"\bnotes?\b|\bnote ?pad\b|\b(?:this|that|the) page\b|(?:jot|write) (?:that|this) down", t, re.I):
         said = _notes(text, ctx)
         if said is not None:
             return said

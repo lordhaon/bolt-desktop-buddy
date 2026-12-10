@@ -64,6 +64,12 @@ class NotesSyncTest {
         assertEquals("a\nb", NoteItem.clean("  a  \r\nb\n\n"))
     }
 
+    @Test fun addingALine() {
+        assertEquals("Plumber\n• Tuesday\n• bring cash", NoteItem.added("Plumber\n• Tuesday", "bring cash"))
+        assertEquals("Wifi is on the router\nin the hall", NoteItem.added("Wifi is on the router  ", " in the hall"))
+        assertEquals("A\n• b\n• c", NoteItem.added("A\n• b", "• c"))
+    }
+
     @Test fun phoneUnderstandsTheSameWords() {
         assertEquals(Parse.Note.Take("call the plumber"), Parse.note("take a note: call the plumber"))
         assertEquals(Parse.Note.Take("wifi is on the router"), Parse.note("jot this down: wifi is on the router"))
@@ -74,6 +80,16 @@ class NotesSyncTest {
         assertEquals(Parse.Note.SaveThat, Parse.note("save that as a note"))
         assertEquals(Parse.Note.Open(""), Parse.note("show my notes"))
         assertEquals(Parse.Note.Open("wifi"), Parse.note("show my note about wifi"))
+        assertEquals(Parse.Note.Pad, Parse.note("open my notepad"))
+        assertEquals(Parse.Note.Pad, Parse.note("show me the note pad"))
+        assertEquals(Parse.Note.Pad, Parse.note("notepad"))
+        assertEquals(Parse.Note.AddTo("the plumber", "he's coming at 10"), Parse.note("add to my note about the plumber: he's coming at 10"))
+        assertEquals(Parse.Note.AddTo("the plumber", "bring the ladder"), Parse.note("add bring the ladder to my note about the plumber"))
+        assertEquals(Parse.Note.AddThis("router is in the hall"), Parse.note("add to this note: router is in the hall"))
+        assertEquals(Parse.Note.AddThis("eggs"), Parse.note("add eggs to this note"))
+        assertEquals(Parse.Note.Take("call mom"), Parse.note("add a note: call mom"))
+        assertEquals(Parse.Note.Open("wifi"), Parse.note("show my note about wifi"))
+        assertNull(Parse.note("add milk to my shopping list"))
         assertNull(Parse.note("remind me in 10 minutes to stretch"))
         assertNull(Parse.note("what's the weather"))
         val ns = listOf(NoteItem("a", "Wifi\npassword on the router", 0, 2), NoteItem("b", "Plumber Tuesday", 0, 1))

@@ -265,6 +265,12 @@ object Parse {
         object SaveThat : Note()
         /** Open the Notes screen, showing the ones that match `find` (all if it's empty). */
         data class Open(val find: String) : Note()
+        /** The flip-through notepad: "open my notepad". */
+        object Pad : Note()
+        /** "add to my note about the plumber: he's coming at 10", "add bring cash to my note about the plumber". */
+        data class AddTo(val about: String, val extra: String) : Note()
+        /** "add to this note: bring the ladder": the page open on the notepad, or the newest note. */
+        data class AddThis(val extra: String) : Note()
     }
 
     private const val COPIED = "(?:what i(?:'ve| have)? (?:just )?copied|(?:my |the )?clipboard|this|the copied text)"
@@ -281,9 +287,21 @@ object Parse {
     private val NOTE_OPEN = Regex("\\b(?:read|what are|show|list|open|see) (?:me )?(?:all )?(?:of )?(?:my |the )?notes\\b|^(?:my )?notes$",
         RegexOption.IGNORE_CASE)
 
+    private val NOTE_PAD = Regex("\\b(?:open|show|bring up|get|where'?s)\\s+(?:me\\s+)?(?:my |the |your )?(?:note ?pad|notes? ?book)\\b|^(?:my |the )?note ?pad$",
+        RegexOption.IGNORE_CASE)
+    private val NOTE_ADD_TO = Regex("\\badd\\s+(?:this\\s+|that\\s+)?(?:to|onto)\\s+(?:my |the )?note\\s+(?:about|on|called)\\s+(.+?)[:,]\\s*(.+)$", RegexOption.IGNORE_CASE)
+    private val NOTE_ADD_TO2 = Regex("\\badd\\s+(.+?)\\s+(?:to|onto)\\s+(?:my |the )?note\\s+(?:about|on|called)\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val NOTE_ADD_THIS = Regex("\\badd\\s+(?:to|onto)\\s+(?:this|that|the last|my last|the) (?:note|page)[:,]?\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val NOTE_ADD_THIS2 = Regex("\\badd\\s+(.+?)\\s+(?:to|onto)\\s+(?:this|that|the last|my last) (?:note|page)$", RegexOption.IGNORE_CASE)
+
     /** A note command, the same wording the PC understands. Deleting and editing are on the Notes screen. */
     fun note(text: String): Note? {
         val t = text.trim().trimEnd('.', '!', '?')
+        if (NOTE_PAD.containsMatchIn(t)) return Note.Pad
+        NOTE_ADD_TO.find(t)?.let { m -> return Note.AddTo(m.groupValues[1].trim(), m.groupValues[2].trim()) }
+        NOTE_ADD_TO2.find(t)?.let { m -> return Note.AddTo(m.groupValues[2].trim(), m.groupValues[1].trim()) }
+        NOTE_ADD_THIS.find(t)?.let { m -> return Note.AddThis(m.groupValues[1].trim()) }
+        NOTE_ADD_THIS2.find(t)?.let { m -> return Note.AddThis(m.groupValues[1].trim()) }
         if (NOTE_COPIED.containsMatchIn(t)) return Note.Copied
         if (NOTE_SAVE_THAT.containsMatchIn(t)) return Note.SaveThat
         NOTE_WRITE.find(t)?.let { m -> return Note.Write(m.groupValues.drop(1).first { it.isNotBlank() }.trim()) }

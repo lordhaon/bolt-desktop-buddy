@@ -117,6 +117,20 @@ def update(nid, text):
     return _edit(go)
 
 
+def put(note):
+    """Add or replace a note as it is, keeping its id and times: a page a bot friend shared or changed (page_share.py)."""
+    note = {"id": note["id"], "text": clean(note["text"]), "c": int(note["c"]), "u": int(note["u"])}
+
+    def go(notes):
+        for i, n in enumerate(notes):
+            if n.get("id") == note["id"]:
+                notes[i] = note
+                return note
+        notes.append(note)
+        return note
+    return _edit(go)
+
+
 def delete(nid):
     def go(notes):
         keep = [n for n in notes if n.get("id") != nid]

@@ -113,6 +113,12 @@ def earn(pet, dev, xp):
     return after if after > before else 0
 
 
+def give(pet, dev, coins):
+    """Coins for something you did (a streak), counted as this device's coins earned."""
+    if coins > 0:
+        _mine(pet, dev)["c"] += int(coins)
+
+
 def buy(pet, dev, key, price):
     if key in pet["own"] or status(pet)[3] < price:
         return False

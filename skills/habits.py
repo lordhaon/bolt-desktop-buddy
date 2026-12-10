@@ -176,6 +176,8 @@ def run(text, match, ctx):
         out = praise(hs, k, now, reached) if day == date.today() else f"{core.emoji(k)} Added to yesterday: {k} {now}/{hs.h[k]['goal']}."
         if new:
             out += f" (New habit, {hs.h[k]['goal']} a day. Change it with \"set my {k} goal to …\".)"
+    if n > 0 and hasattr(ctx.bot, "did"):
+        ctx.on_ui(lambda: ctx.bot.did("habit"))
     if xp:
         ctx.on_ui(lambda: ctx.bot.add_xp(xp))
         out += f" +{xp} XP"

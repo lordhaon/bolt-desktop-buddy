@@ -1493,6 +1493,18 @@ class SettingsPage(Page):
         setting(lay, "Ignore notifications from", "Apps he shouldn't pass on", button("Choose…", bot.ignore_apps_dialog))
         right.addWidget(screen)
 
+        day, lay = card("Your day")
+        for key, text, about, d in (("buddy_moods", "Moods", "Good mornings, sleepy late at night, stretch breaks, a low-battery worry", True),
+                                    ("day_summary", "Evening recap", "A look back at your day at 9 pm (or ask \"what did I do today?\")", True),
+                                    ("habit_watch", "Spot things I do often",
+                                     "Which apps you open and when, to suggest routines. Only on this PC: no titles, nothing you type", False)):
+            sw = setting(lay, text, about, Switch(text, bool(bot.cfg.get(key, d))))
+            sw.toggled.connect(lambda on, k=key: (self.set_keep(k, bool(on)), self.refresh()))
+        self.ideas = QVBoxLayout()
+        self.ideas.setSpacing(4)
+        lay.addLayout(self.ideas)
+        right.addWidget(day)
+
         look, lay = card("Theme and look")
         grid = QGridLayout()
         grid.setSpacing(6)
@@ -1532,6 +1544,41 @@ class SettingsPage(Page):
         want = self.bot.cfg.get("theme", "auto")
         for key, b in self.themes.items():
             b.setChecked(key == want)
+        self._ideas()
+
+    def _ideas(self):
+        """Routine ideas from things you do often, each with Make it / Not this."""
+        def clear(lay):
+            while lay.count():
+                it = lay.takeAt(0)
+                w = it.widget()
+                if w:
+                    w.hide()                               # gone now, not at the next turn of the event loop
+                    w.deleteLater()
+                elif it.layout():
+                    clear(it.layout())
+        clear(self.ideas)
+        b = self.bot
+        if not b.cfg.get("habit_watch") or not hasattr(b, "habit_watch"):
+            return
+        ideas = b.habit_watch.suggestions()[:5]
+        opens, days = b.habit_watch.count()
+        self.ideas.addWidget(label("Routine ideas" if ideas else
+                                   f"No routine ideas yet: I've seen {opens} app{'s' * (opens != 1)} opened over {days} "
+                                   f"day{'s' * (days != 1)}. Give it a few days.", name="help"))
+        for s in ideas:
+            t = label(s["text"])
+            t.setWordWrap(True)
+
+            def make(_=False, s=s):
+                try:
+                    name = b.make_habit_routine(s)
+                    b.say(f"✅ Made a routine called \"{name}\". It's in Routines.", 5)
+                except Exception as e:
+                    b.say(f"I couldn't make it: {e}", 6)
+                self.refresh()
+            self.ideas.addLayout(row((t, 1), button("Make it", make, True), button("Not this", lambda _=False, s=s: (b.no_habit(s), self.refresh()))))
+        self.ideas.addLayout(row(None, button("Forget what you've seen", lambda: (b.habit_watch.forget(), self.refresh()))))
 
 
 # ------------------------------------------------------------ notes

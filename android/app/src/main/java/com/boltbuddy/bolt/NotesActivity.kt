@@ -56,6 +56,7 @@ class NotesActivity : Activity() {
         count = TextView(this).apply { textSize = 13f; setTextColor(Theme.muted) }
         heads.addView(count)
         top.addView(heads, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(Button(this).apply { text = "📒 Notepad"; isAllCaps = false; setOnClickListener { startActivity(NotepadActivity.open(this@NotesActivity)) } })
         top.addView(Button(this).apply { text = "+ New"; isAllCaps = false; tag = "go"; setOnClickListener { open(null) } })
         browse.addView(top)
         find = EditText(this).apply {

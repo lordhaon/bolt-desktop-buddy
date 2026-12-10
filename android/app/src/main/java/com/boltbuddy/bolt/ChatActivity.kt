@@ -51,6 +51,7 @@ class ChatActivity : Activity() {
     private fun start(i: Intent?) {
         if (i?.getBooleanExtra("listen", false) == true) chat.listen()
         i?.getStringExtra("type")?.let { chat.type(it) }
+        i?.getStringExtra("start")?.let { chat.prefill(it) }
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, got: IntArray) {

@@ -59,6 +59,7 @@ from calendar_watch import CalendarMixin
 from pet_game import PetMixin, draw_hat
 from steps import StepMixin
 from focus_mode import FocusMixin
+from buddy_day import BuddyDayMixin
 from routine_triggers import RoutineTriggersMixin
 from bolt_menu import BoltMenu
 import animals as animallib
@@ -1162,7 +1163,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1328,6 +1329,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
         self.init_calendar(get_secret, set_secret, save_config)
         self.init_routine_triggers(SKILL_DATA_DIR, idle_seconds)
+        self.init_buddy_day(REMINDERS_PATH.parent, SKILL_DATA_DIR, idle_seconds, save_config)
         self.bridge.send_files.connect(self.on_explorer_files)
         QTimer.singleShot(2000, self.apply_explorer_menu)
         if self.cfg.get("link_enabled", True):
@@ -1488,6 +1490,11 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         if self.quiet:
             return self.set_state("sit", 400)
         r = random.random()
+        h = datetime.now().hour
+        if self.cfg.get("buddy_moods", True) and (h >= 23 or h < 5) and r < 0.55 and not self.task_active:   # sleepy late at night
+            if r < 0.2:
+                self.effect("sleep", 13)
+            return self.set_state("sit", random.randint(250, 500))
         if r < 0.3 and idle_seconds() > 600 and not self.task_active:     # nobody's been here for a while: a nap
             self.effect("sleep", 13)
             return self.set_state("sit", 400)
@@ -2793,6 +2800,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
         dm = self.parse_dm(text)
         if dm:
             self.send_dm(*dm)
+            self.did("dm")
             return self.chat.add(self.cfg["name"], f"💬 Sent to {self.link.display(dm[0])}: {dm[1]}", "#ffd84a")
         who = self.unknown_dm_target(text)
         if who:
@@ -3548,6 +3556,7 @@ class Bot(DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, Ste
 
     def on_reminder_done(self):
         self.earn_xp("reminder")
+        self.did("reminder")
         self.effect("sparkle")
         self.leave_perch(random.choice(["Nice work!", "Checked off! Proud of you.", "Another one bites the dust.",
                                         "Mission accomplished!"]))

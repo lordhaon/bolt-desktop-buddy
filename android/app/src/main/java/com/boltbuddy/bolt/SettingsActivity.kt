@@ -189,6 +189,9 @@ class SettingsActivity : Activity() {
         fxBox.setOnCheckedChangeListener { _, c -> Prefs.effects = c; if (c) BoltService.instance?.effect("sparkle") }
         col.addView(fxBox)
         col.addView(TextView(this).apply { text = Fx.CREDIT; textSize = 11f; setTextColor(Theme.muted) })
+        val padBox = CheckBox(this).apply { text = "Open the notepad when he makes a note"; setTextColor(Color.WHITE); isChecked = Prefs.notepadPopup }
+        padBox.setOnCheckedChangeListener { _, c -> Prefs.notepadPopup = c }
+        col.addView(padBox)
 
         val here = CheckBox(this).apply { text = "Use my location for the weather"; setTextColor(Color.WHITE); isChecked = Prefs.weatherHere && Weather.mayLocate(this@SettingsActivity) }
         here.setOnCheckedChangeListener { _, c ->
