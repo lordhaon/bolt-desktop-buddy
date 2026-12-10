@@ -156,24 +156,32 @@ r = ask("no thanks")
 assert "won't suggest" in r and not b.habit_watch.suggestions(), r
 assert not any(sk.key == "my_day" for sk, _ in b.skill_mgr.candidates("no thanks")), "with nothing offered, \"no thanks\" isn't ours"
 
-# settings: the Your day card, with an idea in it
+# the Habits page: streak and today on top, your habits, then the ones Bolt spotted with an idea in them
 b.habit_watch.data["no"] = []
 b.habit_watch._save()
-b.open_menu("settings")
+import bolt_menu
+from PySide6.QtWidgets import QLabel as QL
+b.open_menu("habits")
 pump(0.5)
 win = b.menu_win
-win.resize(900, 900)
+win.resize(900, 760)
 win.show()
 pump(0.6)
-page = next(p for p in win.findChildren(__import__("bolt_menu").SettingsPage))
-page.refresh()
+page = next(p for p in win.findChildren(bolt_menu.HabitsPage))
+page.refresh(True)
 pump(0.3)
-texts = [w.text() for w in page.findChildren(__import__("PySide6.QtWidgets", fromlist=["QLabel"]).QLabel)]
-assert any("Routine ideas" in t for t in texts) and any("VS Code and Chrome" in t for t in texts), [t for t in texts if t][:40]
-QL = __import__("PySide6.QtWidgets", fromlist=["QLabel"]).QLabel
-head = next(w for w in page.findChildren(QL) if w.text() == "Your day")
-day_card = head.parentWidget()
-day_card.grab().save(str(SHOTS / "settings_your_day.png"))
+texts = [w.text() for w in page.findChildren(QL)]
+assert any("3 days in a row" in t for t in texts), [t for t in texts if t][:30]
+assert any("Habits Bolt spotted" in t for t in texts) and any("VS Code and Chrome" in t for t in texts), [t for t in texts if t][:40]
+win.grab().save(str(SHOTS / "habits_page.png"))
+sw = next(w for w in page.findChildren(bolt_menu.Switch) if w.isChecked())
+make = next(w for w in page.findChildren(__import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton) if w.text() == "Make it")
+make.click()
+pump(0.4)
+assert "Made a routine" in page.note.text(), page.note.text()
+s_page = next((p for p in win.findChildren(bolt_menu.SettingsPage)), None)
+if s_page:
+    assert not any("Spot things I do often" == w.text() for w in s_page.findChildren(QL)), "moved off Settings"
 win.hide()
 r = ask("forget what you've seen")
 assert "Forgotten" in r and b.habit_watch.count() == (0, 0)

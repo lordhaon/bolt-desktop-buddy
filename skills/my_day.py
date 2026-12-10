@@ -79,13 +79,12 @@ def run(text, match, ctx):
         return "Okay, I won't suggest that one again."
     if IDEAS.match(t):
         if not b.cfg.get("habit_watch"):
-            return ("I'm not watching for habits. Say \"start spotting my habits\" (or turn on Menu → Settings → "
-                    "Spot things I do often) and after a few days I'll have ideas.")
+            return ("I'm not watching for habits. Say \"start spotting my habits\" (or turn it on in Menu → Habits) and after a few days I'll have ideas.")
         ideas = b.habit_watch.suggestions()
         if not ideas:
             opens, days = b.habit_watch.count()
             return f"Nothing yet: I've seen {opens} app{'s' * (opens != 1)} opened over {days} day{'s' * (days != 1)}. I need a few more days."
         b.habit_offer = ideas[0]
         more = "".join(f"\n• {s['text']}" for s in ideas[1:4])
-        return f"💡 {ideas[0]['text']} Say \"make it a routine\" or \"no thanks\"." + (f"\nOther ideas (in Menu → Settings):{more}" if more else "")
+        return f"💡 {ideas[0]['text']} Say \"make it a routine\" or \"no thanks\"." + (f"\nOther ideas (in Menu → Habits):{more}" if more else "")
     return None

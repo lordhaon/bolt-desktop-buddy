@@ -482,7 +482,8 @@ class FocusPage(Page):
 # ------------------------------------------------------------ habits
 class HabitsPage(Page):
     TITLE, ICON, SKILL, TICKS = "Habits", "✅", "habits", True
-    HELP = "Say \"I drank water\" or press +1. Each one earns XP, and reaching the goal earns more."
+    HELP = ("Say \"I drank water\" or press +1. Each one earns XP, and reaching the goal earns more. "
+            "Below them: things Bolt has seen you do often on this PC, to make into routines.")
 
     def build(self):
         self.area = QScrollArea(widgetResizable=True)
@@ -498,22 +499,53 @@ class HabitsPage(Page):
         self.note = label()
         self.lay.addWidget(self.note)
         self.shown = None
+        self._ideas_at = None
+        self._ideas = []
 
     def habits(self):
         import skills
         return habits_core.Habits(skills.DATA_DIR / "habits.json")
 
-    def refresh(self):
+    def ideas(self):
+        """Routine ideas, worked out again only when something new was seen (refresh runs every second)."""
+        w = getattr(self.bot, "habit_watch", None)
+        if w is None or not self.bot.cfg.get("habit_watch"):
+            return []
+        at = (len(w.data["ev"]), len(w.data["no"]))
+        if at != self._ideas_at:
+            self._ideas_at, self._ideas = at, w.suggestions()[:5]
+        return self._ideas
+
+    def refresh(self, force=False):
         with habits_core._lock:
             hs = self.habits()
-        key = [hs.line(k) for k in hs.h]
-        if key == self.shown:
+        b = self.bot
+        log = getattr(b, "day_log", None)
+        streak = log.streak() if log else 0
+        today = log.bits() if log else []
+        on = bool(b.cfg.get("habit_watch"))
+        ideas = self.ideas()
+        seen = b.habit_watch.count() if on and hasattr(b, "habit_watch") else (0, 0)
+        key = [hs.line(k) for k in hs.h] + [streak, today, on, [s["key"] for s in ideas], seen]
+        if key == self.shown and not force:
             return
         self.shown = key
         inner = QWidget()
         inner.setObjectName("inner")
         lay = QVBoxLayout(inner)
         lay.setContentsMargins(0, 0, 6, 0)
+
+        # your streak and today
+        if log:
+            import day_log
+            nxt = next((n for n in sorted(day_log.MILESTONES) if n > streak), None)
+            top = (f"🔥 <b>{streak} day{'s' * (streak != 1)} in a row</b>" + (f"  ·  {nxt - streak} more for a bonus" if nxt else "")
+                   if streak else "🔥 No streak yet: a focus session, a reminder ticked off, a habit or a note starts one.")
+            lay.addWidget(label(top, "rowt"))
+            lay.addWidget(label("Today: " + (day_log.join(today) if today else "nothing ticked off yet") + ".", "help"))
+            lay.addWidget(hline())
+
+        lay.addWidget(label("Your habits", "h"))
         for k, h in hs.h.items():
             bar = QProgressBar()
             bar.setMaximum(h["goal"])
@@ -526,10 +558,49 @@ class HabitsPage(Page):
             lay.addLayout(row((text, 1), bar, button("+1", lambda k=k: self.log(k, 1), True), button("−1", lambda k=k: self.log(k, -1)),
                               button("Goal…", lambda k=k, h=h: self.set_goal(k, h)), button("✕", lambda k=k: self.drop(k), tip="Stop tracking")))
         if not hs.h:
-            lay.addWidget(label("Nothing tracked yet. Add one below."))
+            lay.addWidget(label("Nothing tracked yet. Add one below.", "help"))
+
+        # the ones Bolt spotted on this PC
+        if hasattr(b, "habit_watch"):
+            lay.addSpacing(10)
+            lay.addWidget(label("Habits Bolt spotted", "h"))
+            sw = setting(lay, "Spot things I do often", "Which apps you open and when, to suggest routines. "
+                         "Only on this PC: app names and times, never titles or anything you type", Switch("Spot things I do often", on))
+            sw.toggled.connect(self.spotting)
+            if on:
+                for s in ideas:
+                    t = label(s["text"])
+                    lay.addLayout(row((t, 1), button("Make it", lambda s=s: self.make(s), True),
+                                      button("Not this", lambda s=s: (b.no_habit(s), self.refresh(True)))))
+                if not ideas:
+                    lay.addWidget(label(f"No routine ideas yet: I've seen {seen[0]} app{'s' * (seen[0] != 1)} opened over {seen[1]} "
+                                        f"day{'s' * (seen[1] != 1)}. Give it a few days.", "help"))
+                lay.addLayout(row(None, button("Forget what you've seen", self.forget)))
+            else:
+                lay.addWidget(label("Turn it on and after a few days I'll suggest routines, like opening Spotify at 9 on weekdays.", "help"))
         lay.addStretch(1)
         self.area.setWidget(inner)
         self.win.reskin()
+
+    def spotting(self, on):
+        self.bot.cfg["habit_watch"] = bool(on)
+        self.bot.skill_mgr.save_config(self.bot.cfg)
+        self.note.setText("👀 Watching for things you do often." if on else "Stopped. \"Forget what you've seen\" wipes it too.")
+        QTimer.singleShot(0, lambda: self.refresh(True))
+
+    def make(self, s):
+        try:
+            name = self.bot.make_habit_routine(s)
+            self.note.setText(f"✅ Made a routine called \"{name}\". Change it on the Routines page.")
+        except Exception as e:
+            self.note.setText(f"I couldn't make it: {e}")
+        self.refresh(True)
+
+    def forget(self):
+        if yes(self, "Forget which apps I've seen you open, and your time in each?"):
+            self.bot.habit_watch.forget()
+            self.note.setText("🧹 Forgotten.")
+            self.refresh(True)
 
     def change(self, fn):
         with habits_core._lock:
@@ -1495,14 +1566,10 @@ class SettingsPage(Page):
 
         day, lay = card("Your day")
         for key, text, about, d in (("buddy_moods", "Moods", "Good mornings, sleepy late at night, stretch breaks, a low-battery worry", True),
-                                    ("day_summary", "Evening recap", "A look back at your day at 9 pm (or ask \"what did I do today?\")", True),
-                                    ("habit_watch", "Spot things I do often",
-                                     "Which apps you open and when, to suggest routines. Only on this PC: no titles, nothing you type", False)):
+                                    ("day_summary", "Evening recap", "A look back at your day at 9 pm (or ask \"what did I do today?\")", True)):
             sw = setting(lay, text, about, Switch(text, bool(bot.cfg.get(key, d))))
-            sw.toggled.connect(lambda on, k=key: (self.set_keep(k, bool(on)), self.refresh()))
-        self.ideas = QVBoxLayout()
-        self.ideas.setSpacing(4)
-        lay.addLayout(self.ideas)
+            sw.toggled.connect(lambda on, k=key: self.set_keep(k, bool(on)))
+        lay.addWidget(label("Spotting things you do often (to suggest routines) is on the Habits page.", "help"))
         right.addWidget(day)
 
         look, lay = card("Theme and look")
@@ -1544,41 +1611,7 @@ class SettingsPage(Page):
         want = self.bot.cfg.get("theme", "auto")
         for key, b in self.themes.items():
             b.setChecked(key == want)
-        self._ideas()
 
-    def _ideas(self):
-        """Routine ideas from things you do often, each with Make it / Not this."""
-        def clear(lay):
-            while lay.count():
-                it = lay.takeAt(0)
-                w = it.widget()
-                if w:
-                    w.hide()                               # gone now, not at the next turn of the event loop
-                    w.deleteLater()
-                elif it.layout():
-                    clear(it.layout())
-        clear(self.ideas)
-        b = self.bot
-        if not b.cfg.get("habit_watch") or not hasattr(b, "habit_watch"):
-            return
-        ideas = b.habit_watch.suggestions()[:5]
-        opens, days = b.habit_watch.count()
-        self.ideas.addWidget(label("Routine ideas" if ideas else
-                                   f"No routine ideas yet: I've seen {opens} app{'s' * (opens != 1)} opened over {days} "
-                                   f"day{'s' * (days != 1)}. Give it a few days.", name="help"))
-        for s in ideas:
-            t = label(s["text"])
-            t.setWordWrap(True)
-
-            def make(_=False, s=s):
-                try:
-                    name = b.make_habit_routine(s)
-                    b.say(f"✅ Made a routine called \"{name}\". It's in Routines.", 5)
-                except Exception as e:
-                    b.say(f"I couldn't make it: {e}", 6)
-                self.refresh()
-            self.ideas.addLayout(row((t, 1), button("Make it", make, True), button("Not this", lambda _=False, s=s: (b.no_habit(s), self.refresh()))))
-        self.ideas.addLayout(row(None, button("Forget what you've seen", lambda: (b.habit_watch.forget(), self.refresh()))))
 
 
 # ------------------------------------------------------------ notes

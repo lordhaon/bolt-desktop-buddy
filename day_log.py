@@ -99,17 +99,23 @@ class DayLog:
             d -= timedelta(days=1)
         return n
 
+    def bits(self, d=None):
+        """What got done that day, as short bits: ["2 focus sessions (50 min)", "1 note written"]."""
+        e = self.day(d)
+        out = []
+        for k in ("focus", "reminder", "habit", "note", "sent", "dm"):
+            n = e.get(k, 0)
+            if n:
+                one, many = WORDS[k]
+                out.append(f"{n} {one if n == 1 else many}" + (f" ({fmt_mins(e.get('focus_min', 0))})" if k == "focus" else ""))
+        return out
+
     def summary(self, d=None, extra=None):
         """A few friendly lines about a day. extra: more lines to add (habits, reminders still to do...)."""
         d = d or self.today()
         e = self.day(d)
         when = "today" if d == self.today() else ("yesterday" if d == self.today() - timedelta(days=1) else d.strftime("%A"))
-        bits = []
-        for k in ("focus", "reminder", "habit", "note", "sent", "dm"):
-            n = e.get(k, 0)
-            if n:
-                one, many = WORDS[k]
-                bits.append(f"{n} {one if n == 1 else many}" + (f" ({fmt_mins(e.get('focus_min', 0))})" if k == "focus" else ""))
+        bits = self.bits(d)
         lines = []
         if bits:
             lines.append(f"Here's {when}: " + join(bits) + ".")

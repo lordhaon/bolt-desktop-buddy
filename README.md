@@ -307,14 +307,14 @@ it goes. Notes are saved in `notes.json` and are on your phone too (with sharing
 - **Streaks:** a day with one of those keeps your streak going. 3, 7, 14, 30, 60 and 100 days in a row pay coins and XP for the pet
   game (the same coins as on your phone). "what's my streak".
 - **"what did I do today?"** (or "how was my day", "what did I do yesterday"): what you got done, your streak, what's still to come.
-  He also looks back on your day by himself at 9 pm (Menu → Settings → Your day → *Evening recap*; `day_summary_at` in minutes).
+  He also looks back on your day by himself at 9 pm (Menu → Settings → Your day → *Evening recap*; `day_summary_at` in minutes). Menu → **Habits** shows your streak and today at the top.
 - **Moods:** a good morning the first time you're at the PC (with your streak and today's reminders), sleepy late at night
   (yawns and more naps), a stretch break after two hours straight, and a worry when the laptop's battery is low. Never during a
   focus session. Turn them off in Settings → Your day → *Moods*.
-- **Spot things I do often** (off until you turn it on in Settings → Your day, or say "start spotting my habits"): he notices
+- **Spot things I do often** (off until you turn it on in Menu → **Habits**, or say "start spotting my habits"): he notices
   which apps you open and when, and after a few days suggests routines, like "You open Spotify around 9:00 am on weekdays.
   Want me to open it for you then?", "…right after unlocking the PC", or two apps you open together. Say "make it a routine"
-  (or **Make it** in Settings) and it's a normal routine you can change in Menu → Routines; "no thanks" and he won't ask again.
+  (or **Make it** on the Habits page) and it's a normal routine you can change in Menu → Routines; "no thanks" and he won't ask again.
   "any routine ideas" lists them. It stays on this PC (`habit_watch.json`, 28 days): app names and times only, never window
   titles, websites or anything you type. With it on, the recap also says which apps you spent most time in.
   "forget what you've seen" wipes it; "stop spotting my habits" turns it off.
