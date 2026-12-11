@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -38,6 +39,12 @@ class WatchActivity : Activity() {
     private lateinit var said: TextView
     private lateinit var next: TextView
     private lateinit var typed: EditText
+    private lateinit var voiceBtn: TextView
+    /** He reads his answers out loud (the watch's own voice), after you ask him something. */
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var speaking = true
+    private var askedAt = 0L
     private val bars = HashMap<String, ProgressBar>()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -88,12 +95,26 @@ class WatchActivity : Activity() {
         row.addView(round("😴", "Nap", 42, green, leaf) { tap("nap") })
         row.addView(round("🤸", "A trick", 42, green, leaf) { tap("trick") })
         col.addView(row)
-        col.addView(TextView(this).apply {                 // three round buttons is all a round screen fits across
-            text = "⌨  Type"; textSize = 12f; setTextColor(ink); gravity = Gravity.CENTER; contentDescription = "Type to Bolt"
-            setPadding(dp(14), dp(6), dp(14), dp(6))
+        // three round buttons is all a round screen fits across: Type, and his voice on or off, go under them
+        fun pill(label: String, what: String, on: () -> Unit) = TextView(this).apply {
+            text = label; textSize = 12f; setTextColor(ink); gravity = Gravity.CENTER; contentDescription = what
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             background = RippleDrawable(ColorStateList.valueOf(Color.argb(80, 255, 255, 255)), shape(green, leaf, 16), null)
-            isClickable = true; setOnClickListener { typing() }
-        }, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(4) })
+            isClickable = true; setOnClickListener { on() }
+        }
+        val pills = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) }
+        pills.addView(pill("⌨  Type", "Type to Bolt") { typing() })
+        voiceBtn = pill("", "His voice") {
+            speaking = !speaking
+            getSharedPreferences("bolt", 0).edit().putBoolean("speak", speaking).apply()
+            if (!speaking) tts?.stop()
+            voiceLabel()
+        }
+        pills.addView(voiceBtn, LinearLayout.LayoutParams(wrap, wrap).apply { marginStart = dp(6) })
+        col.addView(pills)
+        speaking = getSharedPreferences("bolt", 0).getBoolean("speak", true)
+        voiceLabel()
+        tts = TextToSpeech(this) { ok -> ttsReady = ok == TextToSpeech.SUCCESS }
 
         typed = EditText(this).apply {
             hint = "Say something…"; setSingleLine(); textSize = 13f; setTextColor(ink); setHintTextColor(muted); visibility = View.GONE
@@ -124,9 +145,29 @@ class WatchActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        Phone.onSay = { t -> answer(t) }
+        Phone.onSay = { t -> answer(t, fromBolt = true) }
         Phone.onStatus = { show() }
         Phone.refresh(this)
+    }
+
+    override fun onDestroy() {
+        tts?.shutdown(); tts = null
+        super.onDestroy()
+    }
+
+    private fun voiceLabel() {
+        voiceBtn.text = if (speaking) "🔊" else "🔇"
+        voiceBtn.contentDescription = if (speaking) "His voice is on" else "His voice is off"
+    }
+
+    /** Out loud: the first couple of sentences, without the emoji (it would read their names). */
+    private fun speak(t: String) {
+        if (!speaking || !ttsReady || t == "…") return
+        var words = t.replace(Regex("[\\p{So}\\p{Sk}\\p{Cs}\\uFE0F\\u200D]"), "").replace(Regex("\\s+"), " ").trim()
+        val ends = Regex("(?<=[.!?])\\s").findAll(words).map { it.range.first }.toList()
+        if (ends.size >= 2) words = words.substring(0, ends[1])
+        if (words.length > 220) words = words.take(220).substringBeforeLast(' ') + "…"
+        if (words.isNotEmpty()) tts?.speak(words, TextToSpeech.QUEUE_ADD, null, "bolt${System.nanoTime()}")
     }
 
     override fun onPause() {
@@ -154,17 +195,21 @@ class WatchActivity : Activity() {
         }
     }
 
-    private fun answer(t: String) {
+    private fun answer(t: String, fromBolt: Boolean = false) {
         said.visibility = View.VISIBLE
         said.text = t
+        if (fromBolt && System.currentTimeMillis() - askedAt < 90_000) speak(t)      // an answer to something you asked
     }
 
     private fun tap(what: String) {
+        askedAt = 0L                                     // Feed, Nap, Trick: he just shows it
         answer("…")
         Phone.send(this, "/bolt/do", what) { ok -> if (!ok) answer("I can't reach your phone. Is Bluetooth on?") }
     }
 
     private fun ask(t: String) {
+        askedAt = System.currentTimeMillis()
+        tts?.stop()
         answer("🎙 \"$t\"\n…")
         Phone.send(this, "/bolt/ask", t) { ok -> if (!ok) answer("I can't reach your phone. Is Bluetooth on?") }
     }

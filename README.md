@@ -519,6 +519,8 @@ phone the watch is paired with, so that phone needs Bolt 2.10.3 or newer.
 - **The app:** his needs, a big 🎙 to talk, 🍎 feed, 😴 nap, 🤸 a trick, ⌨ type, his answer in a bubble, and your next reminders.
 - **Talking:** say anything you'd say in the phone's chat (reminders, notes, questions, your PC's skills, the AI). The phone
   answers and the answer comes back to the watch (as a notification if you've closed the app).
+- **His voice:** he reads his answer out loud (the first couple of sentences) after you ask him something. 🔊 / 🔇 in
+  the app turns it on or off.
 - **Reminders** already reach the watch as phone notifications, with Snooze and Done.
 
 Installing it: watches don't open APK files, so it goes on from a PC with adb. On the watch: Settings → System → About →
