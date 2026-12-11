@@ -55,7 +55,7 @@ class FriendsActivity : Activity() {
             repeat(40) { if (BoltService.instance != null) return; Thread.sleep(100) }
         }
 
-        fun ensureServiceAsync(act: Activity, then: () -> Unit) {
+        fun ensureServiceAsync(act: Context, then: () -> Unit) {
             if (BoltService.instance != null && BotLink.running) return then()
             val main = Handler(Looper.getMainLooper())
             Thread { ensureService(act); main.post(then) }.start()

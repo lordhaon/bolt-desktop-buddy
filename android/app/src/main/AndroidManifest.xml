@@ -191,6 +191,13 @@
         </service>
 
         <receiver android:name=".RoutineReceiver" android:exported="false" />
+        <!-- Bolt on your watch: the watch app asks him things and taps his buttons (WatchLink.kt) -->
+        <service android:name=".WatchListener" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/bolt" />
+            </intent-filter>
+        </service>
         <!-- only Android may send these two, but they come from its Bluetooth app, so this has to be exported -->
         <receiver android:name=".SignalReceiver" android:exported="true">
             <intent-filter>

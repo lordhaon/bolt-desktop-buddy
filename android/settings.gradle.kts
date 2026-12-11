@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Bolt"
 include(":app")
+include(":watch")

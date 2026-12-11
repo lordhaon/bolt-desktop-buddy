@@ -3,7 +3,10 @@ package com.boltbuddy.bolt
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -28,8 +31,20 @@ import java.util.Date
 import org.json.JSONObject
 import java.util.Locale
 
-/** The chat box: type or tap the mic. Used on the home screen and in the chat pop-up (from the notification or a roaming buddy). */
-class ChatPanel(private val act: Activity, private val home: Boolean, private val voice: Boolean = false) {
+/** The chat box: type or tap the mic. Used on the home screen and in the chat pop-up (from the notification or a roaming buddy).
+ * With `out` it has no screen: what he says goes there instead (your watch asking, WatchLink). */
+class ChatPanel(private val host: Context, private val home: Boolean, private val voice: Boolean = false,
+                private val out: ((String) -> Unit)? = null) {
+    private val act: Activity? = host as? Activity
+    private val ui = Handler(Looper.getMainLooper())
+    private val watch get() = out != null
+
+    /** Open one of his screens; from the watch, just say so instead. */
+    private fun open(i: Intent, watchSays: String? = null) {
+        if (watch) { watchSays?.let { boltSays(it) }; return }
+        act?.startActivity(i) ?: host.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     companion object {
         val log = SpannableStringBuilder()
         private const val REQ_SPEECH = 7
@@ -58,12 +73,12 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     /** A screen's own words to catch first (Bolt Assist's timers): true if it took care of them. */
     var intercept: ((String) -> Boolean)? = null
 
-    private fun dp(v: Int) = (v * act.resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = (v * host.resources.displayMetrics.density).toInt()
 
     init {
-        view = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-        logView = TextView(act).apply { setTextColor(Theme.col("#e6e6e6")); textSize = 15f; setTextIsSelectable(true); setPadding(dp(4), dp(2), dp(4), dp(2)) }
-        scroll = object : ScrollView(act) {
+        view = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
+        logView = TextView(host).apply { setTextColor(Theme.col("#e6e6e6")); textSize = 15f; setTextIsSelectable(true); setPadding(dp(4), dp(2), dp(4), dp(2)) }
+        scroll = object : ScrollView(host) {
             // The log is selectable, so it can take focus when the input lets go; a plain ScrollView would then jump to the
             // top of it. Only our own scrolling (to the newest line) moves it.
             override fun computeScrollDeltaToGetChildRectOnScreen(rect: android.graphics.Rect?) = 0
@@ -73,8 +88,8 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         }
         view.addView(scroll, if (home) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (voice) 200 else 300)).apply { topMargin = dp(6) })
-        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        input = EditText(act).apply {
+        val row = LinearLayout(host).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        input = EditText(host).apply {
             hint = if (home) "Talk to ${Prefs.name}…" else "Say something…"
             setTextColor(Color.WHITE); setHintTextColor(Theme.col("#8f98a8"))
             imeOptions = EditorInfo.IME_ACTION_SEND; setSingleLine()
@@ -83,14 +98,14 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             }
         }
         row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Ui.round(act, "🎙", "Talk") { onMic?.invoke() ?: listen() }, Ui.roundLp(act, 46))
-        row.addView(Ui.round(act, "➤", "Send", go = true) { send() }, Ui.roundLp(act, 46))
+        row.addView(Ui.round(host, "🎙", "Talk") { onMic?.invoke() ?: listen() }, Ui.roundLp(host, 46))
+        row.addView(Ui.round(host, "➤", "Send", go = true) { send() }, Ui.roundLp(host, 46))
         row.setPadding(0, dp(6), 0, 0)
         @Suppress("ClickableViewAccessibility")
         input.setOnTouchListener { _, ev -> if (ev.action == MotionEvent.ACTION_DOWN) onTyping?.invoke(); false }
         view.addView(row)
-        Plugins.init(act)
-        FriendsActivity.ensureServiceAsync(act) {}       // warm up bot friends so "tell Sam …" knows who Sam is
+        Plugins.init(host)
+        FriendsActivity.ensureServiceAsync(host) {}       // warm up bot friends so "tell Sam …" knows who Sam is
         if (log.isEmpty()) note("Hi! Ask me anything, say \"remind me in 10 minutes to stretch\", or \"do a backflip\".")
         refresh()
     }
@@ -105,6 +120,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     }
 
     private fun note(text: String) {
+        out?.invoke(text)
         val start = log.length
         log.append(text).append("\n")
         log.setSpan(ForegroundColorSpan(Theme.col("#8f98a8")), start, log.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -119,6 +135,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     fun boltSays(text: String, speak: Boolean = true) {
         lastSaid = text
         add(Prefs.name, text, "#7dffb0")
+        out?.let { return it(text) }
         val svc = BoltService.instance
         if (svc != null) svc.say(text, 6, speak) else if (speak) Voice.say(text)
     }
@@ -127,7 +144,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, "Talk to ${Prefs.name}")
-        try { act.startActivityForResult(i, REQ_SPEECH) } catch (e: Exception) { note("Speech recognition isn't available on this phone.") }
+        try { act!!.startActivityForResult(i, REQ_SPEECH) } catch (e: Exception) { note("Speech recognition isn't available on this phone.") }
     }
 
     /** The activity passes its onActivityResult here. */
@@ -165,7 +182,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     }
 
     private fun handle(text: String, voice: Boolean) {
-        add("You", (if (voice) "🎙 " else "") + text, "#6ec6ff")
+        add("You", (if (watch) "⌚ " else if (voice) "🎙 " else "") + text, "#6ec6ff")
         if (intercept?.invoke(text) == true) return
         val low = text.lowercase().trim()
         when {
@@ -189,7 +206,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             Parse.timeAnswer(text)?.let { return setReminder(Parse.Rem.Ok(it, asked.first, null)) }
         }
         if (Regex("^/update$|\\b(?:check|look) for (?:an? )?updates?\\b|^(?:update yourself|are you up to date)\\W*$").containsMatchIn(low))
-            return act.startActivity(Intent(act, UpdateActivity::class.java))
+            return open(Intent(host, UpdateActivity::class.java), "⬆ Open Bolt on your phone and I'll check for updates there.")
         if (Sync.on && Parse.fileAsk(text)) return askPc(text, true) { rest(text) }
         rest(text)
     }
@@ -197,15 +214,15 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     private fun rest(text: String) {
         Routines.called(text, Routines.all(), Prefs.name)?.let { r ->
             boltSays("📋 Okay, ${r.name}.")
-            return Routines.run(act, r, "")
+            return Routines.run(host, r, "")
         }
         Plugins.called(text, Plugins.all())?.let { p ->
             boltSays("${p.icon} Here's ${p.name}.")
-            return act.startActivity(Intent(act, PluginActivity::class.java).putExtra("key", p.key))
+            return open(Intent(host, PluginActivity::class.java).putExtra("key", p.key))
         }
         if (Parse.signals(text)) {
             boltSays("📡 Here's what's around.")
-            return act.startActivity(Intent(act, SignalsActivity::class.java))
+            return open(Intent(host, SignalsActivity::class.java))
         }
         // DMs by asking: "tell Sam I'm on my way", "say hi to Lotl" (before reminders and the AI)
         when (val d = Parse.dm(text, BotLink.friends(), Prefs.name)) {
@@ -229,10 +246,11 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         Parse.trick(text)?.let { name ->
             val svc = BoltService.instance ?: return boltSays("Start me from the Bolt app first, then I'll show you!")
             add(Prefs.name, "🤸 ${Parse.TRICKS[name] ?: if (name == "showoff") "Show time!" else "A trick!"}", "#7dffb0")
-            if (!home) {                                 // get out of the way so you can watch
+            if (!home && act != null) {                  // get out of the way so you can watch
                 if (svc.needsStage()) act.startActivity(Intent(act, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                 act.finish()
             }
+            out?.invoke("🤸 ${Parse.TRICKS[name] ?: if (name == "showoff") "Show time!" else "A trick!"}")
             svc.doTrick(name)
             return
         }
@@ -249,10 +267,10 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         busy = true
         if (file) note("🔎 Asking the PC…")
         val home = Prefs.shareHome
-        FriendsActivity.ensureServiceAsync(act) {
+        FriendsActivity.ensureServiceAsync(host) {
             Thread {
                 val res = try { Result.success(BotLink.ask(home, text)) } catch (e: Exception) { Result.failure(e) }
-                act.runOnUiThread {
+                ui.post {
                     busy = false
                     val o = res.getOrNull()
                     if (o == null && file) boltSays(Sync.problem(res.exceptionOrNull()?.message ?: "").removeSuffix(" I'll keep trying."), speak = false)
@@ -269,14 +287,17 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     }
 
     private fun pick(home: String, files: List<JSONObject>) {
-        if (act.isFinishing) return
+        val a = act
+        if (a == null || watch) return boltSays("I found ${files.size} on your PC: " + files.take(4).joinToString(", ") { it.optString("name") } +
+            ". Open Bolt on your phone to get one.")
+        if (a.isFinishing) return
         val day = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
         val rows = files.map { f ->
             (if (f.optBoolean("private")) "🔒 " else "") + f.optString("name") + "\n" + f.optString("folder") + "  ·  " +
                 LinkUi.size(f.optLong("size")) + "  ·  " + day.format(Date(f.optLong("when") * 1000)) +
                 if (f.optBoolean("too_big")) "  ·  too big to send" else ""
         }
-        AlertDialog.Builder(act).setTitle("From your PC")
+        AlertDialog.Builder(a).setTitle("From your PC")
             .setItems(rows.toTypedArray<CharSequence>()) { _, i ->
                 val f = files[i]
                 when {
@@ -291,11 +312,11 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     /** A private-looking file: make sure it's really you holding the phone. */
     private fun unlock(home: String, f: JSONObject) {
         @Suppress("DEPRECATION")
-        val i = (act.getSystemService(Activity.KEYGUARD_SERVICE) as KeyguardManager)
+        val i = (host.getSystemService(Activity.KEYGUARD_SERVICE) as KeyguardManager)
             .createConfirmDeviceCredentialIntent("Is it you?", "\"${f.optString("name")}\" looks private.")
             ?: return boltSays("That one looks private, and this phone has no screen lock. Set one first, then ask me again.")
         locked = Triple(home, f, System.currentTimeMillis())
-        try { act.startActivityForResult(i, REQ_UNLOCK) } catch (_: Exception) { locked = null; note("I couldn't check it's you, so I left it on the PC.") }
+        try { act!!.startActivityForResult(i, REQ_UNLOCK) } catch (_: Exception) { locked = null; note("I couldn't check it's you, so I left it on the PC.") }
     }
 
     private fun fetch(home: String, f: JSONObject) {
@@ -303,7 +324,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         note("📦 Getting $name…")
         Thread {
             val err = try { BotLink.fetch(home, f.optString("token"), name, f.optLong("size")); null } catch (e: LinkError) { e.message } catch (_: Exception) { "I lost the PC on the way." }
-            act.runOnUiThread {
+            ui.post {
                 if (err == null) boltSays("Got it! $name is in Downloads, in Bolt Inbox.") else boltSays("I couldn't get $name. ${err.replaceFirstChar { it.uppercase() }}")
             }
         }.start()
@@ -316,12 +337,12 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         Ai.chat(text, onToken = { sofar ->
             log.replace(streamStart, log.length, sofar + "\n")
             refresh()
-            BoltService.instance?.sayStream(sofar)
+            if (!watch) BoltService.instance?.sayStream(sofar)
         }, onDone = { full ->
             busy = false
             lastSaid = full
             log.replace(streamStart, log.length, full + "\n"); refresh()
-            BoltService.instance?.say(full, 8) ?: Voice.say(full)
+            if (out != null) out.invoke(full) else BoltService.instance?.say(full, 8) ?: Voice.say(full)
         }, onError = { err ->
             busy = false
             log.replace(streamStart, log.length, "(no answer)\n"); note(err)
@@ -342,7 +363,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             Parse.Note.Pad -> {
                 val count = Prefs.notes().size
                 boltSays(if (count == 0) "📒 Here's your notepad. Write on the first page!" else "📒 Here's your notepad: $count page${if (count == 1) "" else "s"}.", speak = false)
-                act.startActivity(NotepadActivity.open(act))
+                open(NotepadActivity.open(host))
             }
             is Parse.Note.AddTo -> {
                 val found = Parse.findNotes(n.about, Prefs.notes())
@@ -372,7 +393,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
                     found.isEmpty() -> boltSays("📝 I don't have a note about ${n.find}.")
                     else -> {
                         boltSays(if (found.size == 1) "📝 ${found[0].text}" else "📝 Here are your notes.", speak = false)
-                        act.startActivity(Intent(act, NotesActivity::class.java).putExtra("find", n.find))
+                        open(Intent(host, NotesActivity::class.java).putExtra("find", n.find))
                     }
                 }
             }
@@ -394,14 +415,14 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
 
     /** Show the notepad on this note (Settings → "Open the notepad on new notes" turns it off). Not mid voice chat: he's still talking with you. */
     private fun pad(id: String) {
-        if (!Prefs.notepadPopup || voice || id.isEmpty()) return
-        act.startActivity(NotepadActivity.open(act, id))
+        if (!Prefs.notepadPopup || voice || watch || id.isEmpty()) return
+        open(NotepadActivity.open(host, id))
     }
 
     /** Open the chat box with these words typed in, ready for the rest ("remind me "). */
     fun prefill(start: String) {
         input.setText(start); input.setSelection(start.length); input.requestFocus()
-        act.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        act?.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
     }
 
     private fun writeNote(ask: String, what: String, pcAsk: String) {
@@ -427,8 +448,8 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
     }
 
     private fun clipboardText(): String = try {
-        val cm = act.getSystemService(Activity.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(act)?.toString()?.trim().orEmpty()
+        val cm = host.getSystemService(Activity.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(host)?.toString()?.trim().orEmpty()
     } catch (_: Exception) { "" }
 
     // ------------------------------------------------------------ weather
@@ -437,7 +458,8 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         when {
             place != null -> forecast(text, place)
             !Prefs.weatherHere -> noPlace(text)
-            Weather.mayLocate(act) -> here(text)
+            Weather.mayLocate(host) -> here(text)
+            act == null -> noPlace(text)
             else -> {
                 busy = true
                 weatherText = text
@@ -454,7 +476,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         val text = weatherText ?: return
         weatherText = null
         busy = false
-        if (Weather.mayLocate(act)) here(text)
+        if (Weather.mayLocate(host)) here(text)
         else {
             if (got.isNotEmpty()) Prefs.weatherHere = false          // you said no: don't ask again
             noPlace(text)
@@ -472,12 +494,12 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
 
     private fun here(text: String) {
         busy = true
-        Weather.locate(act) { spot ->
+        Weather.locate(host) { spot ->
             busy = false
             if (spot == null) {
                 if (Prefs.weatherCity.isEmpty()) note("I couldn't tell where the phone is. Is its location turned on?")
                 noPlace(text)
-            } else background({ Weather.here(act, text, spot) }) { boltSays(it) }
+            } else background({ Weather.here(host, text, spot) }) { boltSays(it) }
         }
     }
 
@@ -502,7 +524,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         busy = true
         Thread {
             val res = try { Result.success(work()) } catch (e: Exception) { Result.failure(e) }
-            act.runOnUiThread {
+            ui.post {
                 busy = false
                 res.fold(then) { boltSays("I couldn't reach the weather. Is the phone online?") }
             }
@@ -521,9 +543,10 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
         val who = BotLink.display(fid)
         add(Prefs.name, "💬 Sent to $who: $msg", "#7dffb0")
         if (voice) busy = true                           // he says how it went before listening again
-        FriendsActivity.ensureServiceAsync(act) {
+        FriendsActivity.ensureServiceAsync(host) {
             DMs.send(fid, msg) { ok, err ->
-                act.runOnUiThread {
+                ui.post {
+                    out?.invoke(if (ok) "💬 Sent to $who!" else "I couldn't get that to $who.")
                     if (voice) { busy = false; Voice.say(if (ok) "Sent to $who!" else "I couldn't get that to $who.") }
                     if (ok) BoltService.instance?.say("💬 Sent to $who!", 2, speak = false)
                     else note("Not delivered to $who: $err")
@@ -550,6 +573,7 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             "${i + 1}. " + (if (r.repeat != null) "${Prefs.describeRepeat(r.repeat)} " else "") + fmt.format(Date(r.due)) + " – " + r.text
         }
         add(Prefs.name, "Reminders:\n" + lines.joinToString("\n") + "\n(say \"forget 2\" to delete one)", "#7dffb0")
+        out?.let { return it("⏰ " + lines.joinToString("\n")) }
         if (voice) Voice.say(lines.joinToString(". "))
         else BoltService.instance?.say("You have ${list.size} reminder${if (list.size == 1) "" else "s"}.", 4)
     }

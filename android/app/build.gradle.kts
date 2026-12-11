@@ -63,7 +63,8 @@ android {
 
 dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    implementation("androidx.core:core:1.13.1")      // the scanner needs this at runtime (camera permission check)
+    implementation("androidx.core:core:1.13.1")
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")   // Bolt on your watch (WatchLink.kt)      // the scanner needs this at runtime (camera permission check)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
 }

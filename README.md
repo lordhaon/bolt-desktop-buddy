@@ -510,6 +510,27 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
 - The source is in `android/`. To rebuild, set `JAVA_HOME` to Android Studio's `jbr` folder, then run `gradlew assemblePhoneDebug` inside `android/` (the APK lands in `app/build/outputs/apk/phone/debug/`).
 - **Bolt Assist** is a second app from the same code: a smart display around Bolt for a tablet or wall screen, with a big clock, reminders and timers, weather and calendar, music and Home Assistant buttons. It pairs like the phone. See [`assist/README.md`](assist/README.md).
 
+## Bolt on your watch (Wear OS)
+
+`BoltWatch.apk` puts Bolt on a Wear OS watch (Pixel Watch, Galaxy Watch 4 and newer…). It works through the Bolt app on the
+phone the watch is paired with, so that phone needs Bolt 2.10.3 or newer.
+- **The tile:** swipe to it from the watch face. His picture, name, level, mood and coins; 🎙 to talk, 🍎 to feed him,
+  😴 to put him to bed (⏰ wakes him), and your next reminder.
+- **The app:** his needs, a big 🎙 to talk, 🍎 feed, 😴 nap, 🤸 a trick, ⌨ type, his answer in a bubble, and your next reminders.
+- **Talking:** say anything you'd say in the phone's chat (reminders, notes, questions, your PC's skills, the AI). The phone
+  answers and the answer comes back to the watch (as a notification if you've closed the app).
+- **Reminders** already reach the watch as phone notifications, with Snooze and Done.
+
+Installing it: watches don't open APK files, so it goes on from a PC with adb. On the watch: Settings → System → About →
+tap the build number 7 times, then Developer options → turn on **ADB debugging** and **Wireless debugging** → **Pair new
+device**. On the PC (Android SDK platform-tools):
+```
+adb pair <watch-ip>:<pairing-port>        (type the 6-digit code from the watch)
+adb connect <watch-ip>:<port shown on the Wireless debugging screen>
+adb install BoltWatch.apk
+```
+Then add the tile: press and hold the watch face's tiles, scroll to the end, tap **+**, pick **Bolt**.
+
 ## Sending alerts from anything
 The bot listens on `http://127.0.0.1:5005/alert` (only this PC can reach it).
 

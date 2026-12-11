@@ -215,6 +215,8 @@ class BoltService : Service() {
         Voice.init(this)
         instance = this
         channels()
+        Pet.listen { WatchLink.push(this) }              // coins, food, naps: the watch's tile keeps up
+        WatchLink.push(this, force = true)
         floating = Prefs.floating && Settings.canDrawOverlays(this)
         statusText = statusLine()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, statusNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -299,6 +301,7 @@ class BoltService : Service() {
     }
 
     private fun updateStatus() {
+        WatchLink.push(this)                             // the watch's tile shows his needs and the next reminders too
         val line = statusLine()
         if (line == statusText) return
         statusText = line

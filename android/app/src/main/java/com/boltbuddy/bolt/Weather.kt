@@ -162,7 +162,7 @@ object Weather {
     fun rough(lat: Double, lon: Double) = Spot(round(lat * 100) / 100, round(lon * 100) / 100, "")
 
     /** Roughly where the phone is, once, on the main thread. null if it can't tell within a few seconds. */
-    fun locate(act: Activity, done: (Spot?) -> Unit) = find(act) { l -> done(l?.let { rough(it.latitude, it.longitude) }) }
+    fun locate(ctx: Context, done: (Spot?) -> Unit) = find(ctx) { l -> done(l?.let { rough(it.latitude, it.longitude) }) }
 
     /** Where the phone is, once, on the main thread. exact: a newer, closer answer. fresh: not one from before. */
     @SuppressLint("MissingPermission")
