@@ -174,22 +174,6 @@ class MainActivity : Activity() {
         }
         setContentView(root)
         Theme.dress(root)
-        // after the theme's own button style: the chat row's mic and send go round, the field a pill
-        (chat.view.getChildAt(chat.view.childCount - 1) as? LinearLayout)?.let { row ->
-            row.setPadding(0, dp(6), 0, 0)
-            for (k in 0 until row.childCount) when (val v = row.getChildAt(k)) {
-                is android.widget.EditText -> {
-                    v.background = shape(Theme.deep, Theme.line, 22); v.setPadding(dp(14), dp(10), dp(14), dp(10)); v.backgroundTintList = null
-                }
-                is Button -> {
-                    val send = v.tag == "go"
-                    if (send) { v.text = "➤"; v.contentDescription = "Send" } else v.contentDescription = "Talk"
-                    v.background = ripple(if (send) Theme.go else Theme.btn, if (send) Theme.accent else Theme.line, 0, oval = true)
-                    v.setPadding(0, 0, 0, 0); v.minWidth = 0; v.minimumWidth = 0; v.minHeight = 0; v.minimumHeight = 0; v.textSize = 17f
-                    v.layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(6) }
-                }
-            }
-        }
         updateBtn.background = ripple(Theme.go, Theme.accent, 22)
         window.statusBarColor = Theme.bg; window.navigationBarColor = Theme.bg
 

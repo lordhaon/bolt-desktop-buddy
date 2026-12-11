@@ -119,7 +119,7 @@ object Theme {
     fun button(b: Button, go: Boolean = false) {
         val d = dens(b)
         val shape = GradientDrawable().apply {
-            cornerRadius = 8 * d
+            cornerRadius = 22 * d
             setColor(if (go) this@Theme.go else btn)
             setStroke((1 * d).toInt().coerceAtLeast(1), if (go) accent else line)
         }
@@ -145,9 +145,21 @@ object Theme {
         val tint = ColorStateList.valueOf(accent)
         when (v) {
             is Button -> if (v !is CheckBox) button(v, v.tag == "go")
-            is EditText -> { v.backgroundTintList = tint; v.setTextColor(Color.WHITE); v.setHintTextColor(muted) }
+            is EditText -> {
+                v.setTextColor(Color.WHITE); v.setHintTextColor(muted)
+                if (v.background != null) {                // a rounded field (a page-like box sets no background and keeps it)
+                    val d = dens(v)
+                    v.background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(deep); setStroke((1 * d).toInt().coerceAtLeast(1), line) }
+                    v.setPadding((14 * d).toInt(), (10 * d).toInt(), (14 * d).toInt(), (10 * d).toInt())
+                    (v.layoutParams as? ViewGroup.MarginLayoutParams)?.let { it.topMargin = maxOf(it.topMargin, (4 * d).toInt()); it.bottomMargin = maxOf(it.bottomMargin, (4 * d).toInt()); v.layoutParams = it }
+                }
+            }
             is SeekBar -> { v.progressTintList = tint; v.thumbTintList = tint }
-            is Spinner -> v.backgroundTintList = tint
+            is Spinner -> {
+                val d = dens(v)
+                v.background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(deep); setStroke((1 * d).toInt().coerceAtLeast(1), line) }
+                v.setPadding((8 * d).toInt(), (6 * d).toInt(), (8 * d).toInt(), (6 * d).toInt())
+            }
         }
         if (v is CheckBox) { v.buttonTintList = tint; v.setTextColor(text) }
         if (v is ViewGroup) for (i in 0 until v.childCount) skin(v.getChildAt(i))

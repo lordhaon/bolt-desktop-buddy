@@ -28,15 +28,15 @@ class ChatActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply { setColor(Theme.col("#1e222b")); cornerRadius = dp(12).toFloat(); setStroke(dp(2), Theme.border) }
+            background = GradientDrawable().apply { setColor(Theme.bg); cornerRadius = dp(18).toFloat(); setStroke(dp(2), Theme.border) }
         }
-        root.addView(TextView(this).apply {
-            text = "💬  Chat with ${Prefs.name}"; setTextColor(Color.WHITE); textSize = 17f; paint.isFakeBoldText = true
-        })
+        root.addView(Ui.header(this, "💬", "Chat with ${Prefs.name}").view)
         chat = ChatPanel(this, home = false)
         root.addView(chat.view)
         setContentView(root)
         Theme.dress(root)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        window.setLayout(resources.displayMetrics.widthPixels - dp(16), ViewGroup.LayoutParams.WRAP_CONTENT)
         if (b == null) start(intent)
     }
 

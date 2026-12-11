@@ -64,7 +64,7 @@ class UpdateActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(14))
-            background = GradientDrawable().apply { setColor(Theme.col("#1e222b")); cornerRadius = dp(14).toFloat(); setStroke(dp(2), Theme.border) }
+            background = GradientDrawable().apply { setColor(Theme.bg); cornerRadius = dp(18).toFloat(); setStroke(dp(2), Theme.border) }
         }
         fun text(size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
             textSize = size; setTextColor(color); paint.isFakeBoldText = bold; setPadding(0, dp(4), 0, dp(4)); col.addView(this)

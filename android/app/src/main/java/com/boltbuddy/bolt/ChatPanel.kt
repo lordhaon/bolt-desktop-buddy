@@ -83,8 +83,9 @@ class ChatPanel(private val act: Activity, private val home: Boolean, private va
             }
         }
         row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Button(act).apply { text = "🎙"; setOnClickListener { onMic?.invoke() ?: listen() } })
-        row.addView(Button(act).apply { text = "Send"; isAllCaps = false; tag = "go"; setOnClickListener { send() } })
+        row.addView(Ui.round(act, "🎙", "Talk") { onMic?.invoke() ?: listen() }, Ui.roundLp(act, 46))
+        row.addView(Ui.round(act, "➤", "Send", go = true) { send() }, Ui.roundLp(act, 46))
+        row.setPadding(0, dp(6), 0, 0)
         @Suppress("ClickableViewAccessibility")
         input.setOnTouchListener { _, ev -> if (ev.action == MotionEvent.ACTION_DOWN) onTyping?.invoke(); false }
         view.addView(row)

@@ -40,25 +40,14 @@ class NotesActivity : Activity() {
         super.onCreate(b)
         Prefs.init(this)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.col("#1e222b"))
-            setOnApplyWindowInsetsListener { v, ins ->
-                @Suppress("DEPRECATION") v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins
-            }
-        }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        Ui.screen(this, root)
         browse = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(10), dp(10), dp(8)); setBackgroundColor(Theme.col("#2a2f3b"))
-        }
-        val heads = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        heads.addView(TextView(this).apply { text = "📝 Notes"; textSize = 19f; setTextColor(Theme.text); paint.isFakeBoldText = true })
-        count = TextView(this).apply { textSize = 13f; setTextColor(Theme.muted) }
-        heads.addView(count)
-        top.addView(heads, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(Button(this).apply { text = "📒 Notepad"; isAllCaps = false; setOnClickListener { startActivity(NotepadActivity.open(this@NotesActivity)) } })
-        top.addView(Button(this).apply { text = "+ New"; isAllCaps = false; tag = "go"; setOnClickListener { open(null) } })
-        browse.addView(top)
+        val top = Ui.header(this, "📝", "Notes", " ")
+        count = top.sub
+        top.actions.addView(Ui.round(this, "📒", "Notepad") { startActivity(NotepadActivity.open(this@NotesActivity)) }, Ui.roundLp(this))
+        top.actions.addView(Ui.round(this, "＋", "New note", go = true) { open(null) }, Ui.roundLp(this))
+        browse.addView(top.view)
         find = EditText(this).apply {
             hint = "🔎 Find a note…"; setSingleLine(); textSize = 15f
             setTextColor(Theme.text); setHintTextColor(Theme.muted)
@@ -70,20 +59,20 @@ class NotesActivity : Activity() {
             })
         }
         browse.addView(find, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            setMargins(dp(10), dp(6), dp(10), 0)
+            setMargins(0, dp(10), 0, 0)
         })
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(12)) }
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(12)) }
         browse.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         editor = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(6)); setBackgroundColor(Theme.col("#2a2f3b"))
+            setPadding(dp(8), dp(6), dp(8), dp(6)); background = Ui.shape(this@NotesActivity, Theme.deep, Theme.border, 18)
         }
         bar.addView(Button(this).apply { text = "‹ Notes"; isAllCaps = false; setOnClickListener { close(save = true) } })
         editInfo = TextView(this).apply { textSize = 13f; setTextColor(Theme.muted); gravity = Gravity.CENTER }
         bar.addView(editInfo, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(Button(this).apply { text = "🗑"; setOnClickListener { askDelete() } })
+        bar.addView(Ui.round(this, "🗑", "Delete") { askDelete() }, Ui.roundLp(this, 42))
         bar.addView(Button(this).apply { text = "Save"; isAllCaps = false; tag = "go"; setOnClickListener { close(save = true) } })
         editor.addView(bar)
         edit = EditText(this).apply {
@@ -93,14 +82,13 @@ class NotesActivity : Activity() {
             isSingleLine = false; filters = arrayOf(android.text.InputFilter.LengthFilter(SyncCore.NOTE_LEN))
             background = null; setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        editor.addView(ScrollView(this).apply { isFillViewport = true; addView(edit) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        editor.addView(ScrollView(this).apply { isFillViewport = true; addView(edit); background = Ui.card(this@NotesActivity, 18) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply { topMargin = dp(10) })
 
         root.addView(browse, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(editor, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         Theme.dress(root)
-        window.statusBarColor = Theme.col("#2a2f3b"); window.navigationBarColor = Theme.col("#2a2f3b")
         fill()
     }
 

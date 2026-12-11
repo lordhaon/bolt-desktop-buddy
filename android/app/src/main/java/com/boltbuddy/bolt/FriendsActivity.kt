@@ -81,15 +81,12 @@ class FriendsActivity : Activity() {
         val bg = Theme.col("#1e222b")
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(bg)
-            setOnApplyWindowInsetsListener { v, ins ->
-                @Suppress("DEPRECATION") v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins
-            }
         }
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(24)); isFocusableInTouchMode = true }   // takes focus off the address box
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), 0, dp(2), dp(24)); isFocusableInTouchMode = true }   // takes focus off the address box
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        Ui.screen(this, root)
         setContentView(root)
         Theme.dress(root)
-        window.statusBarColor = Theme.bg; window.navigationBarColor = Theme.bg
         Thread { ensureService(this); main.post { refresh() } }.start()
     }
 
@@ -100,13 +97,13 @@ class FriendsActivity : Activity() {
         text = t; textSize = size; setTextColor(Theme.col(color)); paint.isFakeBoldText = bold
     }
 
-    private fun header(t: String) = list.addView(label(t, 17f, "#ffd84a", true).apply { setPadding(0, dp(18), 0, dp(6)) })
+    private fun header(t: String) = list.addView(Ui.section(this, t, 18))
 
     private fun button(t: String, on: () -> Unit) = Button(this).apply { text = t; isAllCaps = false; setOnClickListener { on() } }
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(8))
-        background = GradientDrawable().apply { setColor(Theme.col("#2a2f3b")); cornerRadius = dp(10).toFloat(); setStroke(dp(1), Theme.line) }
+        background = Ui.card(this@FriendsActivity)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
     }
 
@@ -119,7 +116,7 @@ class FriendsActivity : Activity() {
         if (isFinishing) return
         if (ipField?.hasFocus() == true) return    // typing an address: don't rebuild under the keyboard
         list.removeAllViews()
-        list.addView(label("👥 Bot friends", 22f, "#ffffff", true))
+        list.addView(Ui.header(this, "👥", "Bot friends").view.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } })
         if (!BotLink.running) {
             list.addView(label("Starting up…", 14f, "#8f98a8")); return
         }

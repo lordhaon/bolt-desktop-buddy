@@ -20,13 +20,12 @@ class PluginsActivity : Activity() {
         Plugins.init(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.bg)
-            setOnApplyWindowInsetsListener { v, ins -> @Suppress("DEPRECATION") v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins }
         }
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(24)) }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), 0, dp(2), dp(24)) }
         root.addView(ScrollView(this).apply { addView(col) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        Ui.screen(this, root)
         setContentView(root)
         Theme.dress(root)
-        window.statusBarColor = Theme.bg; window.navigationBarColor = Theme.bg
     }
 
     override fun onStart() {
@@ -47,7 +46,7 @@ class PluginsActivity : Activity() {
 
     private fun show() {
         col.removeAllViews()
-        col.addView(label("🧩  Plugins", 22f, Theme.head, true))
+        col.addView(Ui.header(this, "🧩", "Plugins").view.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } })
         val list = Plugins.all()
         val note = when {
             !Sync.on -> "Plugins are on your PC. Pair this phone with it and share one bot first: 👥 Bot friends."

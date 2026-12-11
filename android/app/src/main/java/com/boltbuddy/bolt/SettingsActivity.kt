@@ -49,11 +49,9 @@ class SettingsActivity : Activity() {
         super.onCreate(b)
         Prefs.init(this)
         Voice.init(this)
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(30)) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(6), dp(4), dp(30)) }
         val bg = Theme.bg
-        fun header(t: String) = col.addView(TextView(this).apply {
-            text = t; setTextColor(Theme.head); textSize = 17f; paint.isFakeBoldText = true; setPadding(0, dp(18), 0, dp(4))
-        })
+        fun header(t: String) = col.addView(Ui.section(this, t.replace(Regex("^\\d+\\.\\s*"), ""), 20))
         fun label(t: String, color: String = "#cfd6e4") = TextView(this).apply { text = t; setTextColor(Theme.col(color)); textSize = 14f }
         fun button(t: String, on: () -> Unit) = Button(this).apply { text = t; isAllCaps = false; setOnClickListener { on() } }
         fun edit(v: String, hintText: String) = EditText(this).apply {
@@ -208,19 +206,20 @@ class SettingsActivity : Activity() {
         col.addView(upd)
         col.addView(button("⬆  Check for updates") { startActivity(Intent(this, UpdateActivity::class.java)) })
 
-        val sc = ScrollView(this).apply { setBackgroundColor(bg); addView(col) }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.deep)
-            setOnApplyWindowInsetsListener { v, ins ->      // keep the stage below the status bar and the settings above the nav bar
-                @Suppress("DEPRECATION")
-                v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins
-            }
+        val sc = ScrollView(this).apply { setBackgroundColor(bg); addView(col); isVerticalScrollBarEnabled = false }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        Ui.screen(this, root)
+        root.addView(Ui.header(this, "⚙", "Settings", "${Prefs.name}'s look, name, voice and more").view)
+        val frame = android.widget.FrameLayout(this).apply {           // his stage, in a rounded frame like the home screen's
+            background = Ui.shape(this@SettingsActivity, Theme.deep, 0, 18)
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true
+            foreground = Ui.shape(this@SettingsActivity, Color.TRANSPARENT, Theme.border, 18)
+            addView(stage, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
-        root.addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(190)))
+        root.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(170)).apply { topMargin = dp(8) })
         root.addView(sc, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
-        Theme.skin(col)
-        window.statusBarColor = Theme.deep; window.navigationBarColor = Theme.bg
+        Theme.dress(root)
         if (BoltService.instance == null) BoltService.start(this)
         refresh()
     }

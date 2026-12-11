@@ -44,25 +44,17 @@ class DMActivity : Activity() {
         Prefs.init(this); DMs.init(this)
         fid = intent.getStringExtra("fid") ?: return finish()
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.col("#1e222b"))
-            setOnApplyWindowInsetsListener { v, ins ->
-                @Suppress("DEPRECATION") v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins
-            }
-        }
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(10), dp(16), dp(8)); setBackgroundColor(Theme.col("#2a2f3b"))
-        }
-        title = TextView(this).apply { textSize = 19f; setTextColor(Color.WHITE); paint.isFakeBoldText = true }
-        status = TextView(this).apply { textSize = 13f; setTextColor(Theme.col("#8f98a8")) }
-        top.addView(title); top.addView(status)
-        root.addView(top)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        Ui.screen(this, root)
+        val top = Ui.header(this, "💬", "", " ")
+        title = top.title; status = top.sub
+        root.addView(top.view)
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
         scroll = ScrollView(this).apply { addView(list) }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; setPadding(dp(8), dp(6), dp(8), dp(6))
-            setBackgroundColor(Theme.col("#2a2f3b"))
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = Ui.card(this@DMActivity, 18)
         }
         input = EditText(this).apply {
             hint = "Message…"; setTextColor(Color.WHITE); setHintTextColor(Theme.col("#8f98a8"))
@@ -70,11 +62,10 @@ class DMActivity : Activity() {
             maxLines = 5; filters = arrayOf(android.text.InputFilter.LengthFilter(1000))
         }
         bar.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(Button(this).apply { text = "Send"; isAllCaps = false; tag = "go"; setOnClickListener { send() } })
+        bar.addView(Ui.round(this, "➤", "Send", go = true) { send() }, Ui.roundLp(this, 46))
         root.addView(bar)
         setContentView(root)
         Theme.dress(root)
-        window.statusBarColor = Theme.col("#2a2f3b"); window.navigationBarColor = Theme.col("#2a2f3b")
     }
 
     override fun onStart() {
@@ -93,7 +84,7 @@ class DMActivity : Activity() {
 
     private fun header() {
         val f = BotLink.friend(fid) ?: run { title.text = "Not a friend any more"; status.text = ""; return }
-        title.text = "💬 " + f.display
+        title.text = f.display
         val who = if (f.nick.isNotEmpty()) "${f.name} on ${f.host.ifEmpty { "?" }} · " else if (f.host.isNotEmpty()) "${f.host} · " else ""
         status.text = who + if (BotLink.isOnline(fid)) "🟢 Online" else "⚪ Offline (messages may not get through)"
     }

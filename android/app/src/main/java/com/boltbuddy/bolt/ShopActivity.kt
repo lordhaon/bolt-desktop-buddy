@@ -22,11 +22,13 @@ class ShopActivity : Activity() {
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = GradientDrawable().apply { setColor(Theme.bg); cornerRadius = dp(14).toFloat(); setStroke(dp(2), Theme.border) }
+            background = GradientDrawable().apply { setColor(Theme.bg); cornerRadius = dp(18).toFloat(); setStroke(dp(2), Theme.border) }
         }
         sc = ScrollView(this).apply { addView(col) }
         setContentView(sc)
-        window.setLayout(dp(350), ViewGroup.LayoutParams.WRAP_CONTENT)
+        Theme.dress(sc)
+        window.setLayout(dp(360), ViewGroup.LayoutParams.WRAP_CONTENT)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         fill()
     }
 
@@ -36,12 +38,14 @@ class ShopActivity : Activity() {
         fun text(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
             text = t; textSize = size; setTextColor(color); paint.isFakeBoldText = bold
         }
-        col.addView(text("🛍 Shop      🪙 ${s.coins}", 20f, Theme.text, true))
-        col.addView(text("Earn coins in the mini-games, by tapping coins on the stage, and by levelling up.", 13f, Theme.muted))
+        col.addView(Ui.header(this, "🛍", "Shop", "🪙 ${s.coins} coins").view)
+        col.addView(text("Earn coins in the mini-games, by tapping coins on the stage, and by levelling up.", 13f, Theme.muted).apply { setPadding(dp(4), dp(8), dp(4), 0) })
         fun section(title: String, things: List<Pet.Thing>, hats: Boolean) {
-            col.addView(text(title, 16f, Theme.head, true).apply { setPadding(0, dp(12), 0, dp(2)) })
+            col.addView(Ui.section(this, title, 14))
             for (t in things) {
-                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                val row = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(2), dp(4), dp(2)); background = Ui.card(this@ShopActivity)
+                }
                 row.addView(text("${t.emoji}  ${t.label}", 16f, Theme.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 val mine = t.key in s.owned
                 val on = if (hats) s.hat == t.key else t.key in s.decos
@@ -59,12 +63,11 @@ class ShopActivity : Activity() {
                         fill()
                     }
                 })
-                col.addView(row)
+                col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
             }
         }
         section("Hats", Pet.HATS, true)
         section("For the stage", Pet.DECOS, false)
-        col.addView(Button(this).apply { text = "Done"; setOnClickListener { finish() } })
         Theme.skin(col)
     }
 }

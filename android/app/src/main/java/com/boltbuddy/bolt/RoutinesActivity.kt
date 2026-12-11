@@ -53,16 +53,13 @@ class RoutinesActivity : Activity() {
         Prefs.init(this); DMs.init(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.bg)
-            setOnApplyWindowInsetsListener { v, ins ->
-                @Suppress("DEPRECATION") v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins
-            }
         }
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(24)) }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), 0, dp(2), dp(24)) }
         scroll = ScrollView(this).apply { addView(col) }
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        Ui.screen(this, root)
         setContentView(root)
         Theme.dress(root)
-        window.statusBarColor = Theme.bg; window.navigationBarColor = Theme.bg
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         edit = b?.getString("edit")?.let { try { Routine.parse(JSONObject(it)) } catch (_: Exception) { null } }
         if (b == null && intent.hasExtra("sig")) {              // from Nearby signals
@@ -97,12 +94,12 @@ class RoutinesActivity : Activity() {
     private fun label(t: String, size: Float = 14f, color: Int = Theme.text, bold: Boolean = false) = TextView(this).apply {
         text = t; textSize = size; setTextColor(color); paint.isFakeBoldText = bold
     }
-    private fun head(t: String) = col.addView(label(t, 17f, Theme.head, true).apply { setPadding(0, dp(16), 0, dp(4)) })
+    private fun head(t: String) = col.addView(Ui.section(this, t))
     private fun button(t: String, go: Boolean = false, on: () -> Unit) = Button(this).apply { text = t; isAllCaps = false; if (go) tag = "go"; setOnClickListener { on() } }
     private fun row(vararg v: View) = LinearLayout(this).apply { for (x in v) addView(x, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(8))
-        background = GradientDrawable().apply { setColor(Theme.field); cornerRadius = dp(10).toFloat(); setStroke(dp(1), Theme.line) }
+        background = Ui.card(this@RoutinesActivity)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
     }
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
@@ -122,7 +119,7 @@ class RoutinesActivity : Activity() {
 
     // ------------------------------------------------------------ the list
     private fun list() {
-        col.addView(label("📋 Routines", 22f, Color.WHITE, true))
+        col.addView(Ui.header(this, "📋", "Routines").view.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } })
         col.addView(label("Several things in one go. Say its name, tap Run, or have it start by itself: at a time, every so often, at a place, when you unlock or plug in the phone, " +
             "when your PC comes on, or with a Wi-Fi network or Bluetooth device. A routine can open apps and run scripts on your PC too.", 14f, Theme.muted))
         val all = Routines.all()
@@ -204,7 +201,7 @@ class RoutinesActivity : Activity() {
     }
 
     private fun editor(r: Routine) {
-        col.addView(label("📋 Routine", 22f, Color.WHITE, true))
+        col.addView(Ui.header(this, "📋", "Routine", close = { back() }).view.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } })
         head("Name")
         nameBox = EditText(this).apply { setText(r.name); hint = "e.g. Work"; setSingleLine() }.also { col.addView(it) }
 

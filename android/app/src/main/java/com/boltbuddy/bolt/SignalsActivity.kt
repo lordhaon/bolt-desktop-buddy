@@ -50,13 +50,12 @@ class SignalsActivity : Activity() {
         pick = intent.getStringExtra("pick") ?: ""
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.bg)
-            setOnApplyWindowInsetsListener { v, ins -> @Suppress("DEPRECATION") v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom); ins }
         }
-        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(24)) }
+        col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), 0, dp(2), dp(24)) }
         root.addView(ScrollView(this).apply { addView(col) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        Ui.screen(this, root)
         setContentView(root)
         Theme.dress(root)
-        window.statusBarColor = Theme.bg; window.navigationBarColor = Theme.bg
     }
 
     override fun onStart() {
@@ -145,7 +144,7 @@ class SignalsActivity : Activity() {
 
     // ------------------------------------------------------------ the list
     private fun label(t: String, size: Float = 14f, color: Int = Theme.text, bold: Boolean = false) = TextView(this).apply { text = t; textSize = size; setTextColor(color); paint.isFakeBoldText = bold }
-    private fun head(t: String) = col.addView(label(t, 17f, Theme.head, true).apply { setPadding(0, dp(16), 0, dp(4)) })
+    private fun head(t: String) = col.addView(Ui.section(this, t))
     private fun button(t: String, go: Boolean = false, on: () -> Unit) = Button(this).apply { text = t; isAllCaps = false; if (go) tag = "go"; setOnClickListener { on() } }
     private fun say(t: String) { if (!isFinishing) AlertDialog.Builder(this).setMessage(t).setPositiveButton("OK", null).show() }
     private fun open(action: String) { try { startActivity(Intent(action)) } catch (_: Exception) { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {} } }
@@ -153,7 +152,7 @@ class SignalsActivity : Activity() {
     private fun item(f: Found, state: String) {
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)); isClickable = true
-            background = GradientDrawable().apply { setColor(Theme.field); cornerRadius = dp(10).toFloat(); setStroke(dp(1), Theme.line) }
+            background = Ui.ripple(this@SignalsActivity, Theme.field, Theme.line, 14)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
             setOnClickListener { chose(f, state) }
         }
@@ -166,7 +165,7 @@ class SignalsActivity : Activity() {
     private fun show() {
         if (isFinishing) return
         col.removeAllViews()
-        col.addView(label("📡 Nearby signals", 22f, Color.WHITE, true))
+        col.addView(Ui.header(this, "📡", "Nearby signals").view.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } })
         col.addView(label(if (pick == "") "The Wi-Fi and Bluetooth around you. Tap one to start routines with it, check how strong it is, or connect." else "Tap the one your routine should watch for.", 14f, Theme.muted))
         if (missing().isNotEmpty()) {
             col.addView(label("⚠ Android needs you to allow this first. ${if (wantWifi) "Wi-Fi names count as location. " else ""}What's found stays on this phone.", 14f, Theme.head).apply { setPadding(0, dp(8), 0, 0) })
