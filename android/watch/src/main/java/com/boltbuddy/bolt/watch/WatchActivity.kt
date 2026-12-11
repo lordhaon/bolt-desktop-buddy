@@ -87,8 +87,13 @@ class WatchActivity : Activity() {
         row.addView(round("🍎", "Feed", 42, green, leaf) { tap("feed") })
         row.addView(round("😴", "Nap", 42, green, leaf) { tap("nap") })
         row.addView(round("🤸", "A trick", 42, green, leaf) { tap("trick") })
-        row.addView(round("⌨", "Type", 42, green, leaf) { typing() })
         col.addView(row)
+        col.addView(TextView(this).apply {                 // three round buttons is all a round screen fits across
+            text = "⌨  Type"; textSize = 12f; setTextColor(ink); gravity = Gravity.CENTER; contentDescription = "Type to Bolt"
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = RippleDrawable(ColorStateList.valueOf(Color.argb(80, 255, 255, 255)), shape(green, leaf, 16), null)
+            isClickable = true; setOnClickListener { typing() }
+        }, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(4) })
 
         typed = EditText(this).apply {
             hint = "Say something…"; setSingleLine(); textSize = 13f; setTextColor(ink); setHintTextColor(muted); visibility = View.GONE
@@ -131,7 +136,7 @@ class WatchActivity : Activity() {
 
     private fun show() {
         val s = Phone.status(this)
-        Phone.buddy(this)?.let { pic.setImageBitmap(it) }
+        Phone.buddy(this)?.let { pic.setImageDrawable(android.graphics.drawable.BitmapDrawable(resources, it).apply { paint.isFilterBitmap = false }) }
         if (s == null) {
             title.text = "Bolt"
             mood.text = "Open Bolt on your phone"
