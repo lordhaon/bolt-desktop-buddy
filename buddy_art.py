@@ -48,6 +48,9 @@ FRAMES = [
     {"flame": 2, "arms": "up", "t": 0}, {"flame": 2, "arms": "up", "t": 3},          # flying
     {"flame": 3, "arms": "up", "alert": True, "flash": True},                         # catching
     {"crack": True, "bent": True}, {"crack": True, "bent": True, "legs": 0, "by": 1},
+    # his moods (feelings.py; no "feel" = content): standing, breathing and sitting
+    *[dict(f, feel=feel) for feel in ("happy", "curious", "sleepy", "sad", "grumpy")
+      for f in ({}, {"by": 1}, {"legs": -2, "by": 2})],
 ]
 
 
@@ -60,6 +63,7 @@ def pc_pose(f):
             "flash": 1 if f.get("flash") else 0, "flame": f.get("flame", 0)}
     if f.get("eyes"):
         pose["eyes"] = f["eyes"]
+    pose["feel"] = f.get("feel") or "content"
     for k in ("snack", "crack", "bent"):
         if f.get(k):
             pose[k] = True

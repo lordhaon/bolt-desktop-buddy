@@ -116,6 +116,9 @@ def _sheet(color):
     return _img[key]
 
 
+_index = {k: i for i, k in enumerate(ART["order"])}
+
+
 def frame_for(pose):
     """The baked picture for one of Bolt's poses: (body, eyes, mouth) as in art.json's order."""
     legs, eyes, t = pose.get("legs", 1), pose.get("eyes"), int(pose.get("t", 0) or 0)
@@ -128,7 +131,13 @@ def frame_for(pose):
     else:
         body = "stand"
     e = "x" if eyes in ("x", "dazed") else "happy" if eyes == "happy" else "blink" if pose.get("blink") else "open"
-    return ART["order"].index(f"{body} {e} {1 if pose.get('mouth') else 0}"), body
+    feel = pose.get("feel")
+    if e == "open" and feel and not pose.get("alert"):        # his mood (Bolt's feelings.py), if this art has it
+        e = feel
+    key = f"{body} {e} {1 if pose.get('mouth') else 0}"
+    if key not in _index:
+        key = f"{body} {'happy' if e == 'happy' else 'open'} {1 if pose.get('mouth') else 0}"
+    return _index[key], body
 
 
 def _q(c):

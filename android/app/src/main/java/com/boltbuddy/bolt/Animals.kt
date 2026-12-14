@@ -210,43 +210,41 @@ object Animals {
     // ------------------------------------------------------------ face
     private fun face(pen: Pen, pal: Pal, p: Pose, by: Int, animal: String) {
         val eye = pal.eye
-        val frog = animal == "frog"
-        val ey = (if (frog) 4 else 8) + by
-        val lx = if (frog) 6 else 7; val rx = if (frog) 13 else 12
-        if (frog) for (x0 in intArrayOf(5, 12)) pen.px(x0, ey, 4, 2, WHITE)
+        if (animal == "frog") return frogFace(pen, pal, p, by, eye)
+        pen.px(6, 10 + by, 1, 1, pal.blush); pen.px(14, 10 + by, 1, 1, pal.blush)
+        Faces.face({ x, y, w, h, c -> pen.px(x, y, w, h, c) }, p, eye, WHITE, by, intArrayOf(7, 12), 8, 9, 3, 12)
+        if (animal == "bunny") pen.px(10, 10 + by, 1, 1, pal.nose)
+    }
+
+    /** The frog's eyes sit in white domes on top, so its moods move the pupils and lids instead. */
+    private fun frogFace(pen: Pen, pal: Pal, p: Pose, by: Int, eye: Int) {
+        val feel = if (p.eyes == "happy") "happy" else p.feel ?: Faces.CONTENT
+        val ey = 4 + by
+        for (x0 in intArrayOf(5, 12)) pen.px(x0, ey, 4, 2, WHITE)
         when {
-            p.eyes == "x" -> for (ex in intArrayOf(lx - if (frog) 0 else 1, rx))
-                for ((dx, dy) in listOf(0 to 0, 2 to 0, 1 to 1, 0 to 2, 2 to 2)) pen.px(ex + dx, ey - (if (frog) 1 else 0) + dy, 1, 1, eye)
-            p.eyes == "happy" -> for (ex in intArrayOf(lx - if (frog) 0 else 1, rx)) {
+            p.eyes == "x" -> for (ex in intArrayOf(6, 13))
+                for ((dx, dy) in listOf(0 to 0, 2 to 0, 1 to 1, 0 to 2, 2 to 2)) pen.px(ex + dx, ey - 1 + dy, 1, 1, eye)
+            p.eyes == "dazed" -> { pen.px(6, ey + 1, 2, 1, eye); pen.px(13, ey - 1, 2, 3, eye) }
+            p.blink -> for (x0 in intArrayOf(5, 12)) { pen.px(x0, ey, 4, 1, pal.body); pen.px(x0, ey + 1, 4, 1, eye) }
+            feel == "happy" -> for (ex in intArrayOf(6, 13)) {
                 pen.px(ex, ey + 1, 1, 1, eye); pen.px(ex + 1, ey, 1, 1, eye); pen.px(ex + 2, ey + 1, 1, 1, eye)
             }
-            p.eyes == "dazed" -> { pen.px(lx, ey + 1, 2, 1, eye); pen.px(rx, ey - 1, 2, 3, eye); pen.px(rx, ey - 1, 1, 1, WHITE) }
-            p.blink -> { pen.px(lx, ey + 1, 2, 1, eye); pen.px(rx, ey + 1, 2, 1, eye) }
-            else -> {
-                val h = if (p.alert) 3 else 2; val top = if (p.alert) ey - 1 else ey
-                for (ex in intArrayOf(lx, rx)) {
-                    pen.px(ex, top, 2, h, eye); pen.px(ex, top, 1, 1, WHITE)
-                    if (p.alert) pen.px(ex + 1, top + 2, 1, 1, WHITE)
-                }
+            feel == "sleepy" || feel == "grumpy" || feel == "sad" -> {          // lids come down; pupils low
+                for (x0 in intArrayOf(5, 12)) pen.px(x0, ey, 4, 1, pal.body)
+                for (ex in intArrayOf(6, 13)) pen.px(ex, ey + 1, 2, 1, eye)
+                if (feel == "grumpy") { pen.px(5, ey, 1, 1, eye); pen.px(15, ey, 1, 1, eye) }
             }
+            feel == "curious" || p.alert -> { pen.px(6, ey, 2, 2, eye); pen.px(13, ey - 1, 2, 3, eye); pen.px(13, ey - 1, 1, 1, WHITE) }
+            else -> for (ex in intArrayOf(6, 13)) { pen.px(ex, ey, 2, 2, eye); pen.px(ex, ey, 1, 1, WHITE) }
         }
-        val my = 11 + by
-        if (frog) {
-            pen.px(5, 10 + by, 2, 1, pal.blush); pen.px(14, 10 + by, 2, 1, pal.blush)
-            if (p.mouth) { pen.px(7, 10 + by, 7, 2, eye); pen.px(9, 11 + by, 3, 1, TONGUE) }
-            else { pen.px(6, 10 + by, 1, 1, eye); pen.px(7, 11 + by, 7, 1, eye); pen.px(14, 10 + by, 1, 1, eye) }
-            return
+        pen.px(5, 10 + by, 2, 1, pal.blush); pen.px(14, 10 + by, 2, 1, pal.blush)
+        val plain = p.eyes == null
+        when {
+            p.mouth || (feel == "happy" && plain) -> { pen.px(7, 10 + by, 7, 2, eye); pen.px(9, 11 + by, 3, 1, TONGUE) }
+            feel == "sad" && plain -> { pen.px(7, 10 + by, 7, 1, eye); pen.px(6, 11 + by, 1, 1, eye); pen.px(14, 11 + by, 1, 1, eye) }
+            feel == "grumpy" && plain -> pen.px(6, 11 + by, 9, 1, eye)
+            else -> { pen.px(6, 10 + by, 1, 1, eye); pen.px(7, 11 + by, 7, 1, eye); pen.px(14, 10 + by, 1, 1, eye) }
         }
-        pen.px(6, 10 + by, 1, 1, pal.blush); pen.px(14, 10 + by, 1, 1, pal.blush)
-        if (animal == "bunny") {
-            pen.px(10, 10 + by, 1, 1, pal.nose)
-            if (p.mouth) { pen.px(9, 11 + by, 3, 1, eye); pen.px(10, 12 + by, 1, 1, TONGUE) }
-            else { pen.px(9, 11 + by, 1, 1, eye); pen.px(11, 11 + by, 1, 1, eye); pen.px(10, 11 + by, 1, 1, eye) }
-            return
-        }
-        if (p.mouth) {
-            pen.px(8, my - 1, 1, 1, eye); pen.px(12, my - 1, 1, 1, eye); pen.px(9, my, 3, 2, eye); pen.px(10, my + 1, 1, 1, TONGUE)
-        } else { pen.px(8, my - 1, 1, 1, eye); pen.px(9, my, 3, 1, eye); pen.px(12, my - 1, 1, 1, eye) }
     }
 
     // ------------------------------------------------------------ limbs

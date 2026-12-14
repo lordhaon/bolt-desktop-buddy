@@ -26,7 +26,7 @@ Emberwing isn't hand-pixelled. He's drawn in code with the painter from **[pixel
 | --- | --- |
 | `src/dragon.js` | The dragon: his shapes (tail, wing, spikes, body, belly, feet, head, horns, frill), two palettes, and every pose |
 | `src/bake.mjs` | Draws each pose into `art/`, and bakes his powers from pixelfx's effects into `effects/` |
-| `art/*.png`, `art/art.json` | His poses for each colour: 6 bodies × 4 eyes × 2 mouths, 28×28 pixels each |
+| `art/*.png`, `art/art.json` | His poses for each colour: 6 bodies × 9 faces (4 poses, 5 moods) × 2 mouths, 28×28 pixels each |
 | `effects/*.png`, `effects/effects.json` | His powers as sprite sheets (Bolt's `ctx.add_effects` plays them) |
 
 `dragon.js` works on a 28×28 frame. It uses pixelfx's painter for the outline, the light from the upper left, the glow of his

@@ -296,6 +296,7 @@ object Robots {
         }
 
         fun eyes(sp: Type, dy: Int) {
+            val feel = if (pose.eyes == "happy") "happy" else if (pose.eyes != null) null else pose.feel ?: Faces.CONTENT
             for (n in 0..1) {
                 val x = sp.eyes[n * 2]
                 val y = sp.eyes[n * 2 + 1] + dy
@@ -305,13 +306,20 @@ object Robots {
                     pose.eyes == "happy" -> dots(0, 1, 1, 0, 2, 1)
                     pose.eyes == "dazed" -> if (n == 0) dots(0, 1, 1, 1, 2, 1) else dots(1, 0, 1, 1, 1, 2, 0, 1, 2, 1)
                     pose.blink -> dots(0, 1, 1, 1, 2, 1)
-                    else -> {
-                        if (alert) px(x, y, 3, 3, eye) else px(x + 1, y, 2, 3, eye)
-                        px(x + 2, y, 1, 1, WHITE)
-                    }
+                    alert -> { px(x, y, 3, 3, eye); px(x + 2, y, 1, 1, WHITE) }
+                    feel == "happy" -> dots(0, 1, 1, 0, 2, 1)
+                    feel == "sad" -> if (n == 0) dots(2, 0, 1, 1, 2, 1, 0, 2, 1, 2, 2, 2) else dots(0, 0, 0, 1, 1, 1, 0, 2, 1, 2, 2, 2)
+                    feel == "sleepy" -> { px(x, y + 1, 3, 1, Faces.dim(eye)); dots(0, 2, 1, 2, 2, 2) }
+                    feel == "grumpy" -> if (n == 0) dots(0, 1, 0, 2, 1, 2, 2, 2) else dots(2, 1, 0, 2, 1, 2, 2, 2)
+                    feel == "curious" && n == 1 -> { px(x, y, 3, 3, eye); px(x + 2, y, 1, 1, WHITE) }
+                    else -> { px(x + 1, y, 2, 3, eye); px(x + 2, y, 1, 1, WHITE) }
                 }
             }
-            if (pose.mouth || pose.eyes == "happy") px(sp.mx - 1, sp.my + dy, 3, 1, eye)
+            when {                                          // their mouths are one row, right under the eyes
+                pose.mouth || feel == "happy" -> px(sp.mx - 1, sp.my + dy, 3, 1, eye)
+                feel == "sad" || feel == "curious" -> px(sp.mx, sp.my + dy, 1, 1, eye)
+                feel == "grumpy" -> px(sp.mx - 1, sp.my + dy, 3, 1, Faces.dim(eye))
+            }
         }
 
         fun arms(sp: Type, dy: Int, claws: Boolean) {
@@ -426,9 +434,19 @@ object Robots {
                     px(lx + (t / 8) % 4, ly + 1 + (t / 16) % 2)
                 }
                 pose.blink -> { px(lx, ly, 4, 3, pal.shade); px(lx, ly + 1, 4, 1) }
+                !alert && hx == 0 && pose.feel == "happy" -> dots(0, 2, 1, 1, 2, 1, 3, 2)
+                !alert && hx == 0 && pose.feel == "sleepy" -> { px(lx, ly, 4, 2, pal.shade); px(lx, ly + 2, 4, 1, eye) }
+                !alert && hx == 0 && pose.feel == "sad" -> {
+                    px(lx, ly, 4, 3, eye); px(lx + 2, ly, 2, 1, pal.shade); px(lx + 3, ly + 1, 1, 1, pal.shade)
+                    px(lx + 1, ly + 2, 1, 1, WHITE)
+                }
+                !alert && hx == 0 && pose.feel == "grumpy" -> {
+                    px(lx, ly, 4, 3, eye); px(lx, ly, 3, 1, pal.shade); px(lx, ly + 1, 1, 1, pal.shade)
+                    px(lx + 2, ly + 2, 1, 1, WHITE)
+                }
                 else -> {
                     px(lx, ly, 4, 3, eye)
-                    if (alert || hx > 0) { px(lx, ly - 1, 4, 1, eye); px(lx, ly + 3, 4, 1, eye) }
+                    if (alert || hx > 0 || pose.feel == "curious") { px(lx, ly - 1, 4, 1, eye); px(lx, ly + 3, 4, 1, eye) }
                     px(lx + 1, ly + (if (alert) 0 else 1), 1, 1, WHITE)
                 }
             }

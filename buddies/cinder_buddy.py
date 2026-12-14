@@ -188,6 +188,9 @@ def _picture(pose, name):
 
 def _eyes(pen, pal, pose, cells, dy):
     kind = pose.get("eyes")
+    feel = None if (kind or pose.get("blink") or pose.get("alert")) else (pose.get("feel") or "content")
+    if feel:
+        return _feel_eyes(pen, pal, cells, dy, feel)
     if not kind and not pose.get("blink"):
         return
     eye = _q(pal["out"])
@@ -214,11 +217,69 @@ def _eyes(pen, pal, pose, cells, dy):
             pen.px(x0, y1 + dy, w, 1, eye)
 
 
+def _feel_eyes(pen, pal, cells, dy, feel):
+    """His mood (Bolt's feelings.py): bigger eyes, and a shape for each feel. Nothing extreme."""
+    fill, line, white = _q(pal["eye"]), _q(pal["out"]), _q("#ffffff")
+    dim = _q(pal["eye"])
+    dim.setAlpha(110)
+    groups = [g for g in _groups(cells, "EWP") if any(cells[c] == "E" for c in g)]
+    for n, g in enumerate(groups):
+        xs, ys = [x for x, _ in g], [y for _, y in g]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        inner_left = n > 0                           # the second eye's inside is on its left
+        if feel == "content" or (feel == "curious" and n > 0):
+            for x in range(x0, x1 + 1):              # a row taller, with a sparkle
+                pen.px(x, y0 - 1 + dy, 1, 1, fill)
+            for x, y in g:
+                pen.px(x, y + dy, 1, 1, fill)
+            pen.px(x0, y0 - 1 + dy, 1, 1, white)
+            continue
+        if feel == "curious":
+            continue                                 # the first eye stays as drawn
+        for x, y in g:                               # paint the open eye over with body, then draw the new one
+            pen.px(x, y + dy, 1, 1, _q(pal["body"]))
+        w = x1 - x0 + 1
+        if feel == "happy":                          # ^
+            pen.px(x0, y0 + dy, w, 1, line)
+            pen.px(x0 - 1, y1 + dy, 1, 1, line)
+            pen.px(x1 + 1, y1 + dy, 1, 1, line)
+        elif feel == "sleepy":                       # half-closed
+            pen.px(x0, y0 + dy, w, 1, dim)
+            pen.px(x0, y1 + dy, w, 1, fill)
+        else:                                        # sad: high at the inside; grumpy: low at the inside
+            high_left = (feel == "sad") == inner_left
+            pen.px(x0 if high_left else x1, y0 + dy, 1, 1, fill)
+            pen.px(x0, y1 + dy, w, 1, fill)
+
+
 def _mouth(pen, pal, pose, cells, dy):
+    x, y, w = MOUTH
     if pose.get("mouth"):
-        x, y, w = MOUTH
         pen.px(x, y + dy, w, 2, pal["mouth"])
         pen.px(x + w // 2 - 1, y + 1 + dy, 2, 1, TONGUE)
+        return
+    if pose.get("eyes") and pose.get("eyes") != "happy":
+        return
+    feel = "happy" if pose.get("eyes") == "happy" else (pose.get("feel") or "content")
+    line = _q(pal["out"])
+    mx, mw, my = x + 1, max(1, w - 2), y + dy
+    if feel == "happy":                              # a big open smile
+        pen.px(mx - 1, my - 1, 1, 1, line)
+        pen.px(mx, my - 1, mw, 1, TONGUE)
+        pen.px(mx, my, mw, 1, line)
+        pen.px(mx + mw, my - 1, 1, 1, line)
+    elif feel == "sad":                              # a small frown
+        pen.px(mx - 1, my, 1, 1, line)
+        pen.px(mx, my - 1, mw, 1, line)
+        pen.px(mx + mw, my, 1, 1, line)
+    elif feel == "grumpy":
+        pen.px(mx - 1, my, mw + 2, 1, line)
+    elif feel in ("sleepy", "curious"):
+        pen.px(mx, my, mw, 1, line)
+    else:                                            # a small smile
+        pen.px(mx - 1, my - 1, 1, 1, line)
+        pen.px(mx, my, mw, 1, line)
+        pen.px(mx + mw, my - 1, 1, 1, line)
 
 
 def _arm(pen, pal, x, y, flat=False):

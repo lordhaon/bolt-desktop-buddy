@@ -20,6 +20,7 @@ class ArtCore private constructor(
         val arms: String = "down", val legs: Int = 1, val by: Int = 0, val eyes: String = "",
         val blink: Boolean = false, val mouth: Boolean = false, val alert: Boolean = false, val flash: Boolean = false,
         val flame: Int = 0, val snack: Boolean = false, val crack: Boolean = false, val t: Int = -1,
+        val feel: String = "content",     // his mood (Faces.FEELS); pictures from before moods are all "content"
     )
 
     val count get() = frames.size
@@ -38,6 +39,7 @@ class ArtCore private constructor(
         d += if ((f.flame > 0) != (p.flame > 0)) 20 else if (f.flame != p.flame) 3 else 0
         if (f.arms != p.arms) d += 6
         if (f.eyes != p.eyes) d += 5
+        if (f.feel != p.feel) d += 1                              // talking and walking matter more than his mood
         d += 2 * abs(f.by - p.by)
         if (f.blink != p.blink) d += 2
         if (f.mouth != p.mouth) d += 2
@@ -83,7 +85,8 @@ class ArtCore private constructor(
                     val f = fa.getJSONObject(i)
                     Want(f.optString("arms", "down"), f.optInt("legs", 1), f.optInt("by", 0), f.optString("eyes", ""),
                         f.optBoolean("blink"), f.optBoolean("mouth"), f.optBoolean("alert"), f.optBoolean("flash"),
-                        f.optInt("flame", 0), f.optBoolean("snack"), f.optBoolean("crack"), if (f.has("t")) f.getInt("t") else -1)
+                        f.optInt("flame", 0), f.optBoolean("snack"), f.optBoolean("crack"), if (f.has("t")) f.getInt("t") else -1,
+                        f.optString("feel", "content").ifEmpty { "content" })
                 }
                 val px = inflate(Base64.getDecoder().decode(o.getString("px")), w * h * frames.size)
                 if (px == null || px.any { (it.toInt() and 0xff) >= pal.size }) null

@@ -30,13 +30,15 @@ object WatchLink {
 
     fun status(): JSONObject {
         val s = Pet.now()
-        val mood = when {
+        val feel = try { Feelings.now() } catch (_: Exception) { Faces.CONTENT }
+        val mood = when {                               // the same mood his face shows (Feelings)
             s.napping -> "Napping 💤"
-            s.full < 25 -> "Hungry 🍎"
-            s.energy < 25 -> "Sleepy 😴"
-            s.happy < 30 -> "Bored 😐"
-            s.happy > 70 -> "Happy 😊"
-            else -> "Okay 🙂"
+            feel == "grumpy" -> if (s.full < 12) "Grumpy, hungry 🍎" else "A bit grumpy 😤"
+            feel == "sad" -> if (s.full < 30) "Hungry 🍎" else "Missing you 🥺"
+            feel == "sleepy" -> "Sleepy 😴"
+            feel == "curious" -> "Curious 👀"
+            feel == "happy" -> "Happy 😊"
+            else -> "Content 🙂"
         }
         val rem = JSONArray()
         Prefs.reminders().sortedBy { it.due }.take(3).forEach { rem.put(JSONObject().put("text", it.text).put("due", it.due)) }
@@ -48,7 +50,8 @@ object WatchLink {
     /** His picture, standing, with his hat on. */
     private fun picture(): ByteArray {
         val look = Prefs.look
-        val key = look.toString() + Pet.hat
+        val feel = try { Feelings.now() } catch (_: Exception) { Faces.CONTENT }
+        val key = look.toString() + Pet.hat + feel
         png?.let { if (key == lastLook) return it }
         val s = 8f
         val w = ((Robot.GRID_W + 2 * Robot.PAD_X) * s).toInt()
@@ -56,7 +59,7 @@ object WatchLink {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val cv = Canvas(bmp)
         cv.translate(Robot.PAD_X * s, Robot.PAD_TOP * s)
-        val p = Pose().apply { arms = "wave"; eyes = "happy" }
+        val p = Pose().apply { this.feel = feel; if (feel == "happy" || feel == Faces.CONTENT) arms = "wave" }
         Robot.draw(cv, s, p, look)
         PetArt.hat(cv, s, p, look["animal"] ?: "robot", Pet.hat)
         val out = ByteArrayOutputStream()

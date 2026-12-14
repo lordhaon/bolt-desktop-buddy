@@ -239,6 +239,11 @@ def eye_cell(look):
 
 def _eyes(c, spec, dy):
     kind, e = c.pose.get("eyes"), c.eye
+    feel = None if kind else (c.pose.get("feel") or "content")
+    if kind == "happy":
+        feel = "happy"
+    dim = QColor(e)
+    dim.setAlpha(110)
     for n, (x, y) in enumerate(spec["eyes"]):
         y += dy
         if kind == "x":
@@ -251,15 +256,32 @@ def _eyes(c, spec, dy):
             cells = ((0, 1), (1, 1), (2, 1))
         elif c.alert:
             cells = [(i, j) for i in range(3) for j in range(3)]
+        elif feel == "happy":
+            cells = ((0, 1), (1, 0), (2, 1))
+        elif feel == "sad":                            # droopy: high at the inside
+            cells = ((2, 0), (1, 1), (2, 1), (0, 2), (1, 2), (2, 2)) if n == 0 else                 ((0, 0), (0, 1), (1, 1), (0, 2), (1, 2), (2, 2))
+        elif feel == "sleepy":
+            cells = ((0, 2), (1, 2), (2, 2))
+            for i in range(3):
+                c.px(x + i, y + 1, 1, 1, dim)
+        elif feel == "grumpy":                         # brow down at the inside, narrowed
+            cells = ((0, 1), (0, 2), (1, 2), (2, 2)) if n == 0 else ((2, 1), (0, 2), (1, 2), (2, 2))
+        elif feel == "curious" and n == 1:
+            cells = [(i, j) for i in range(3) for j in range(3)]
         else:
             cells = ((1, 0), (2, 0), (1, 1), (2, 1), (1, 2), (2, 2))
         for i, j in cells:
             c.px(x + i, y + j, 1, 1, e)
-        if not kind and not c.pose.get("blink"):
-            c.px(x + 2, y, 1, 1, WHITE)
-    if c.pose.get("mouth") or kind == "happy":
-        x, y = spec["mouth"]
-        c.px(x - 1, y + dy, 3, 1, e)
+        if not kind and not c.pose.get("blink") and feel not in ("happy", "sleepy", "grumpy"):
+            c.px(x + 2, y, 1, 1, WHITE) if feel != "sad" else None
+    x, y = spec["mouth"]
+    y += dy
+    if c.pose.get("mouth") or feel == "happy":        # their mouths are one row, right under the eyes
+        c.px(x - 1, y, 3, 1, e)
+    elif feel in ("sad", "curious"):                   # a little "o"
+        c.px(x, y, 1, 1, e)
+    elif feel == "grumpy":
+        c.px(x - 1, y, 3, 1, dim)
 
 
 def _arms(c, spec, dy):

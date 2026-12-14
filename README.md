@@ -143,6 +143,16 @@ Friends see your buddy too. A friend's axolotl comes through the portal as an ax
 
 To add robot parts, add them to `PARTS` / `PALETTES` in `bot.py` and draw them in `draw_classic_robot`. To add an animal, give it a shape in `ANIMALS` and colors in `COLORS` in `animals.py`.
 
+### His face and moods
+
+Every buddy has bigger, clearer eyes and shows gentle moods (never anything extreme):
+**content** most of the time, **happy** after you wave, chat, play or feed him, **curious** when something new turns up,
+**sleepy** late at night or while dozing, **a little sad** when he's missing you (on the phone: hungry or bored) and
+**a bit grumpy** for a moment after a crash (on the phone: very hungry). On the PC his mood comes from the time and what's
+happening (`feelings.py`); on the phone his food, energy and fun count too (`Feelings.kt`). The faces are drawn in
+`faces.py` / `Faces.kt` for the robot and the animals, and in each buddy plugin's own drawing code. Turning off
+Settings → Your day → *Moods* keeps the event moods but drops the sleepy-at-night and missing-you ones.
+
 ## Talking out loud
 Bolt speaks everything he says: bubbles, alerts, drop reactions, conversation starters and chat replies.
 His voice is the built-in Windows voice (David or Zira) run through a robot filter, and his mouth moves while he talks.

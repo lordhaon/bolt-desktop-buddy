@@ -563,7 +563,15 @@ class BoltService : Service() {
     }
 
     // ------------------------------------------------------------ main loop
-    fun setState(st: String, ticks: Int = 60) { state = st; stateTicks = ticks }
+    fun setState(st: String, ticks: Int = 60) { state = st; stateTicks = ticks; Feelings.happened(st) }
+
+    /** His mood for his face, worked out about once a second (Feelings). */
+    private var feel = Faces.CONTENT
+    private var feelAt = -1000
+    private fun feelNow(): String {
+        if (t - feelAt >= 30 || t < feelAt) { feelAt = t; feel = try { Feelings.now() } catch (_: Exception) { Faces.CONTENT } }
+        return feel
+    }
 
     private fun damaged() = System.currentTimeMillis() < damagedUntil
 
@@ -1030,6 +1038,7 @@ class BoltService : Service() {
     fun pose(): Pose {
         val p = Pose()
         p.t = t; p.blink = blinkTicks > 0; p.legs = 1; p.arms = "down"
+        p.feel = if (state == "sit" || state == "nap") "sleepy" else feelNow()
         if (damaged()) { p.crack = true; p.bent = true }
         val c = crash
         when (state) {

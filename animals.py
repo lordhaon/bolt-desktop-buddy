@@ -17,6 +17,7 @@ Add an animal: write a spec in ANIMALS (head shape, eyes, decoration, tail) and 
 import math
 from functools import lru_cache
 
+import faces
 from PySide6.QtGui import QColor
 
 GLOW = QColor("#fff27a")
@@ -241,71 +242,71 @@ def face(pen, pal, pose, by, spec):
     eyes = pose.get("eyes")
     alert = pose.get("alert")
     ey = spec["eye_y"] + by
-    frog = spec is ANIMALS["frog"]
-    lx, rx = (6, 13) if frog else (7, 12)
-    if frog:                                           # eye whites in the domes
-        for x0 in (5, 12):
-            pen.px(x0, ey, 4, 2, WHITE)
+    blush = QColor(pal["blush"])
+    if spec is ANIMALS["frog"]:
+        return frog_face(pen, pal, pose, by, spec, eye, blush)
+    pen.px(6, 10 + by, 1, 1, blush)
+    pen.px(14, 10 + by, 1, 1, blush)
+    faces.face(pen.px, pose, eye, WHITE, by, (7, 12), spec["eye_y"], (9, 3, 12))
+    if spec["nose"]:
+        pen.px(10, 10 + by, 1, 1, QColor(pal.get("nose", "#ff86a6")))
+
+
+def frog_face(pen, pal, pose, by, spec, eye, blush):
+    """The frog's eyes sit in white domes on top, so its moods move the pupils and lids instead."""
+    eyes, feel = pose.get("eyes"), pose.get("feel") or "content"
+    ey = spec["eye_y"] + by
+    body = QColor(pal["body"])
+    for x0 in (5, 12):                                 # eye whites in the domes
+        pen.px(x0, ey, 4, 2, WHITE)
+    if eyes == "happy":
+        feel = "happy"
     if eyes == "x":
-        for ex in (lx - (0 if frog else 1), rx):
+        for ex in (6, 13):
             for dx, dy in ((0, 0), (2, 0), (1, 1), (0, 2), (2, 2)):
-                pen.px(ex + dx, ey - (1 if frog else 0) + dy, 1, 1, eye)
-    elif eyes == "happy":
-        for ex in (lx - (0 if frog else 1), rx):
+                pen.px(ex + dx, ey - 1 + dy, 1, 1, eye)
+    elif eyes == "dazed":
+        pen.px(6, ey + 1, 2, 1, eye)
+        pen.px(13, ey - 1, 2, 3, eye)
+    elif pose.get("blink"):
+        for x0 in (5, 12):
+            pen.px(x0, ey, 4, 1, body)
+            pen.px(x0, ey + 1, 4, 1, eye)
+    elif feel == "happy":
+        for ex in (6, 13):
             pen.px(ex, ey + 1, 1, 1, eye)
             pen.px(ex + 1, ey, 1, 1, eye)
             pen.px(ex + 2, ey + 1, 1, 1, eye)
-    elif eyes == "dazed":
-        pen.px(lx, ey + 1, 2, 1, eye)                 # one sleepy eye
-        pen.px(rx, ey - 1, 2, 3, eye)                 # one wide eye
-        pen.px(rx, ey - 1, 1, 1, WHITE)
-    elif pose.get("blink"):
-        pen.px(lx, ey + 1, 2, 1, eye)
-        pen.px(rx, ey + 1, 2, 1, eye)
+    elif feel in ("sleepy", "grumpy", "sad"):          # lids come down; pupils low
+        for x0 in (5, 12):
+            pen.px(x0, ey, 4, 1, body)
+        for ex in (6, 13):
+            pen.px(ex, ey + 1, 2, 1, eye)
+        if feel == "grumpy":
+            pen.px(5, ey, 1, 1, eye); pen.px(16 - 1, ey, 1, 1, eye)
+    elif feel == "curious" or pose.get("alert"):
+        pen.px(6, ey, 2, 2, eye)
+        pen.px(13, ey - 1, 2, 3, eye)
+        pen.px(13, ey - 1, 1, 1, WHITE)
     else:
-        h = 3 if alert else 2
-        top = ey - 1 if alert else ey
-        for ex in (lx, rx):
-            pen.px(ex, top, 2, h, eye)
-            pen.px(ex, top, 1, 1, WHITE)              # sparkle
-            if alert:
-                pen.px(ex + 1, top + 2, 1, 1, WHITE)
-
-    # cheeks + mouth
-    my = 11 + by
-    blush = QColor(pal["blush"])
-    if frog:
-        pen.px(5, 10 + by, 2, 1, blush)
-        pen.px(14, 10 + by, 2, 1, blush)
-        if pose.get("mouth"):
-            pen.px(7, 10 + by, 7, 2, eye)
-            pen.px(9, 11 + by, 3, 1, QColor("#ff7a93"))
-        else:
-            pen.px(6, 10 + by, 1, 1, eye)
-            pen.px(7, 11 + by, 7, 1, eye)
-            pen.px(14, 10 + by, 1, 1, eye)
-        return
-    pen.px(6, 10 + by, 1, 1, blush)
-    pen.px(14, 10 + by, 1, 1, blush)
-    if spec["nose"]:
-        pen.px(10, 10 + by, 1, 1, QColor(pal.get("nose", "#ff86a6")))
-        if pose.get("mouth"):
-            pen.px(9, 11 + by, 3, 1, eye)
-            pen.px(10, 12 + by, 1, 1, QColor("#ff7a93"))
-        else:
-            pen.px(9, 11 + by, 1, 1, eye)
-            pen.px(11, 11 + by, 1, 1, eye)
-            pen.px(10, 11 + by, 1, 1, eye)
-        return
-    if pose.get("mouth"):                              # open, with a little tongue
-        pen.px(8, my - 1, 1, 1, eye)
-        pen.px(12, my - 1, 1, 1, eye)
-        pen.px(9, my, 3, 2, eye)
-        pen.px(10, my + 1, 1, 1, QColor("#ff7a93"))
-    else:                                              # the famous axolotl grin
-        pen.px(8, my - 1, 1, 1, eye)
-        pen.px(9, my, 3, 1, eye)
-        pen.px(12, my - 1, 1, 1, eye)
+        for ex in (6, 13):
+            pen.px(ex, ey, 2, 2, eye)
+            pen.px(ex, ey, 1, 1, WHITE)
+    pen.px(5, 10 + by, 2, 1, blush)
+    pen.px(14, 10 + by, 2, 1, blush)
+    if pose.get("mouth") or feel == "happy" and not eyes:
+        pen.px(7, 10 + by, 7, 2, eye)
+        pen.px(9, 11 + by, 3, 1, QColor("#ff7a93"))
+    elif feel == "sad" and not eyes:                   # a frown
+        pen.px(7, 10 + by, 7, 1, eye)
+        pen.px(6, 11 + by, 1, 1, eye)
+        pen.px(14, 11 + by, 1, 1, eye)
+    elif feel == "grumpy" and not eyes:
+        pen.px(6, 11 + by, 9, 1, eye)
+    else:
+        pen.px(6, 10 + by, 1, 1, eye)
+        pen.px(7, 11 + by, 7, 1, eye)
+        pen.px(14, 10 + by, 1, 1, eye)
 
 
 # ---------------------------------------------------------------- limbs

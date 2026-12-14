@@ -54,6 +54,8 @@ import botlink
 from delivery import SEND_TO, DeliveryMixin
 from sharing import SharingMixin
 import notes as notelib
+import feelings
+from faces import face
 from asking import AskingMixin
 from calendar_watch import CalendarMixin
 from pet_game import PetMixin, draw_hat
@@ -682,37 +684,11 @@ def draw_classic_robot(p, s, pose, look):
     else:  # box
         px(3, 3 + by, 12, 8)
         px(4, 4 + by, 10, 6, body_c)
-    px(5, 5 + by, 8, 4, SCREEN)
+    px(4, 4 + by, 10, 6, SCREEN)                       # a big face screen, so his face reads at a glance
     if pose.get("crack"):
         for cx, cy in ((5, 5), (6, 6), (7, 6), (7, 7), (8, 8), (12, 5), (11, 6)):
             px(cx, cy + by, 1, 1, CRACK)
-
-    # ---- eyes (drawn facing right; caller mirrors for left)
-    if eyes == "x":
-        for ex in (7, 10):
-            px(ex, 5 + by, 1, 1, eye)
-            px(ex + 2, 5 + by, 1, 1, eye)
-            px(ex + 1, 6 + by, 1, 1, eye)
-            px(ex, 7 + by, 1, 1, eye)
-            px(ex + 2, 7 + by, 1, 1, eye)
-    elif eyes == "happy":          # ^ ^ with a smile
-        for ex in (7, 10):
-            px(ex, 6 + by, 1, 1, eye)
-            px(ex + 1, 5 + by, 1, 1, eye)
-            px(ex + 2, 6 + by, 1, 1, eye)
-        px(8, 8 + by, 3, 1, eye)
-    elif eyes == "dazed":
-        px(7, 7 + by, 2, 1, eye)       # one droopy eye
-        px(11, 5 + by, 1, 3, eye)      # one wide eye
-    elif pose.get("blink"):
-        px(7, 7 + by, 2, 1, eye)
-        px(10, 7 + by, 2, 1, eye)
-    else:
-        eh = 2 if not alert else 3
-        px(8, 5 + by + (0 if alert else 1), 1, eh, eye)
-        px(11, 5 + by + (0 if alert else 1), 1, eh, eye)
-    if pose.get("mouth"):
-        px(9, 8 + by, 2, 1, eye)
+    face(px, pose, eye, QColor("#ffffff"), by, (5, 11), 5, (8, 2, 9))
 
     # ---- neck + body
     px(8, 11 + by, 2, 1)
@@ -1192,6 +1168,8 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
         self.t = 0
         self.frame = 1
         self.blink_ticks = 0
+        self.feelings = feelings.Feelings(time.time())
+        self.feel, self.feel_at = "content", 0
         self.speaking = False
         self.alert_ticks = 0
         self.press_global = None
@@ -1485,6 +1463,23 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
 
     def set_state(self, state, ticks=60):
         self.state, self.state_ticks = state, ticks
+        fl = getattr(self, "feelings", None)
+        if fl:
+            fl.happened(state, time.time())
+
+    def feel_now(self, dozing=False):
+        """His mood for his face (feelings.py), worked out about once a second."""
+        if dozing:
+            return "sleepy"
+        if self.t - self.feel_at >= 30 or self.t < self.feel_at:
+            self.feel_at = self.t
+            try:
+                idle = idle_seconds()
+            except Exception:
+                idle = 0
+            self.feel = self.feelings.now(time.time(), datetime.now().hour, idle,
+                                          moods=self.cfg.get("buddy_moods", True))
+        return self.feel
 
     def pick_next(self):
         if self.quiet:
@@ -2289,6 +2284,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
             pose["legs"] = "sit"
             pose["by"] = 2
             pose["blink"] = pose["blink"] or (self.t // 90) % 4 == 3  # dozing
+            pose["feel"] = self.feel_now(dozing=True)
         elif st == "alert":
             pose.update(alert=True, flash=(self.t // 4) % 2,
                         arms="up" if (self.t // 8) % 2 else "wave")
@@ -2357,6 +2353,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
             self.scare_pose(pose)
         if st in ("meet", "dive", "scan") or self.parcel:
             self.delivery_pose(pose)
+        pose.setdefault("feel", self.feel_now())
         talking = self.speaking or time.time() < self.talk_until
         if pose.get("chew"):
             talking = True

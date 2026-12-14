@@ -83,7 +83,8 @@ object Art {
         if (c.id != artId) return false
         val legs = when (pose.legs) { Pose.SIT -> -2; Pose.SPLAT -> -1; else -> pose.legs }
         val i = c.pick(ArtCore.Want(pose.arms, legs, pose.by, pose.eyes ?: "", pose.blink, pose.mouth, pose.alert,
-            pose.flash, pose.flame, pose.snack, pose.crack || pose.bent, pose.t))
+            pose.flash, pose.flame, pose.snack, pose.crack || pose.bent, pose.t,
+            if (pose.eyes == null && !pose.blink && !pose.alert) pose.feel ?: Faces.CONTENT else Faces.CONTENT))
         val bm = bitmaps[i] ?: Bitmap.createBitmap(c.argb(i), c.w, c.h, Bitmap.Config.ARGB_8888).also { bitmaps[i] = it }
         dst.set(-c.padX * s, -c.padTop * s, (-c.padX + c.w.toFloat() / c.scale) * s, (-c.padTop + c.h.toFloat() / c.scale) * s)
         cv.drawBitmap(bm, null, dst, paint)

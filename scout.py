@@ -121,9 +121,27 @@ def draw_scout(p, s, pose, look):
     elif pose.get("blink"):
         px(lx, ly, 4, 3, key["S"])
         px(lx, ly + 1, 4, 1, OUT)
+    elif not alert and not peek and pose.get("feel") in ("happy", "sad", "sleepy", "grumpy"):
+        feel = pose["feel"]
+        if feel == "happy":                                      # the smiling arc
+            for x, y in ((0, 2), (1, 1), (2, 1), (3, 2)):
+                px(lx + x, ly + y, 1, 1, lens)
+        elif feel == "sleepy":                                   # shutter half down
+            px(lx, ly, 4, 2, key["S"])
+            px(lx, ly + 2, 4, 1, lens)
+        elif feel == "sad":                                      # shutter down at the outside, glint low
+            px(lx, ly, 4, 3, lens)
+            px(lx + 2, ly, 2, 1, key["S"])
+            px(lx + 3, ly + 1, 1, 1, key["S"])
+            px(lx + 1, ly + 2, 1, 1, WHITE)
+        else:                                                    # grumpy: shutter down at the inside
+            px(lx, ly, 4, 3, lens)
+            px(lx, ly, 3, 1, key["S"])
+            px(lx, ly + 1, 1, 1, key["S"])
+            px(lx + 2, ly + 2, 1, 1, WHITE)
     else:
         px(lx, ly, 4, 3, lens)
-        if alert or peek:                                        # shutter pulled wide open
+        if alert or peek or pose.get("feel") == "curious":       # shutter pulled wide open
             px(lx, ly - 1, 4, 1, lens)
             px(lx, ly + 3, 4, 1, lens)
         px(lx + 1, ly + (0 if alert else 1), 1, 1, WHITE)

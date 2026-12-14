@@ -39,7 +39,8 @@ export const PALETTES = {
 };
 
 export const BODIES = ["stand", "walk0", "walk2", "sit", "fly0", "fly1"];
-export const EYES = ["open", "blink", "happy", "x"];
+// open/blink/happy/x: poses. content…grumpy: his moods (Bolt's feelings.py), with bigger eyes and a mouth to match.
+export const EYES = ["open", "blink", "happy", "x", "content", "sad", "sleepy", "curious", "grumpy"];
 export const MOUTHS = [0, 1];
 
 // ---------------------------------------------------------------- shapes
@@ -196,19 +197,36 @@ export function draw(p, pose, pal) {
 
 function face(p, pose, pal, hy) {
   const y0 = Math.round(5 + hy), OUTC = hex(pal.out), EYE = hex(pal.eye), PUP = hex(pal.pupil), WHITE = hex("#ffffff");
-  for (const ex of [8, 12]) {
-    const e = pose.eyes;
-    if (e === "open") {
+  const e = pose.eyes;
+  const big = (ex) => {                              // a row taller: gold, a dragon's slit pupil, a sparkle
+    p.dot(ex, y0 - 1, WHITE); p.dot(ex + 1, y0 - 1, EYE);
+    p.dot(ex, y0, EYE); p.dot(ex + 1, y0, PUP);
+    p.dot(ex, y0 + 1, EYE); p.dot(ex + 1, y0 + 1, PUP);
+    p.light(ex, y0 + 1, EYE, 0.25);
+  };
+  [8, 12].forEach((ex, n) => {
+    const innerLeft = n > 0;                         // the second eye's inside is on its left
+    if (e === "open" || (e === "curious" && n === 0)) {
       p.dot(ex, y0, EYE); p.dot(ex + 1, y0, WHITE); p.dot(ex, y0 + 1, PUP); p.dot(ex + 1, y0 + 1, EYE);
       p.light(ex, y0 + 1, EYE, 0.25);
+    } else if (e === "content" || e === "curious") {
+      big(ex);
     } else if (e === "blink") {
       p.dot(ex, y0 + 1, OUTC); p.dot(ex + 1, y0 + 1, OUTC);
     } else if (e === "happy") {
-      p.dot(ex, y0 + 1, OUTC); p.dot(ex + 1, y0, OUTC); p.dot(ex + 2, y0 + 1, OUTC);   // ^
+      p.dot(ex, y0 + 1, EYE); p.dot(ex + 1, y0, EYE); p.dot(ex + 2, y0 + 1, EYE);      // ^, glowing so it shows on dark scales
+    } else if (e === "sleepy") {                     // half-closed: a heavy lid over the gold
+      p.dot(ex, y0, OUTC); p.dot(ex + 1, y0, OUTC);
+      p.dot(ex, y0 + 1, EYE); p.dot(ex + 1, y0 + 1, EYE);
+    } else if (e === "sad" || e === "grumpy") {      // sad: high at the inside; grumpy: low at the inside
+      const highLeft = (e === "sad") === innerLeft;
+      p.dot(highLeft ? ex : ex + 1, y0, EYE);
+      p.dot(ex, y0 + 1, EYE); p.dot(ex + 1, y0 + 1, EYE);
+      p.dot(innerLeft ? ex : ex + 1, y0 + 1, PUP);
     } else {                                         // x: dizzy
       p.dot(ex, y0, OUTC); p.dot(ex + 1, y0 + 1, OUTC); p.dot(ex + 1, y0, OUTC); p.dot(ex, y0 + 1, OUTC);
     }
-  }
+  });
   const ny = Math.round(7 + hy);
   p.dot(16, ny - 1, OUTC);                           // nostril, with a little smoulder
   p.light(16, ny - 1, hex(pal.glow), 0.6);
@@ -218,6 +236,16 @@ function face(p, pose, pal, hy) {
     for (let x = 13; x <= 15; x++) p.dot(x, my + 1, hex(pal.mouth));
     p.dot(13, my, hex(pal.ember)); p.light(13, my, hex(pal.glow), 0.9);
     p.dot(15, my, hex(pal.claw));
+  } else if (e === "happy" || e === "content") {     // a smile: the corner turns up (more for happy)
+    for (let x = 12; x <= 16; x++) p.dot(x, my - (x === 16 ? 1 : 0), OUTC);
+    if (e === "happy") { p.dot(17, my - 2, OUTC); p.dot(12, my - 1, OUTC); }
+  } else if (e === "sad") {                          // the corner turns down
+    for (let x = 12; x <= 15; x++) p.dot(x, my, OUTC);
+    p.dot(16, my + 1, OUTC);
+  } else if (e === "grumpy") {                       // flat and tight
+    for (let x = 12; x <= 16; x++) p.dot(x, my, OUTC);
+  } else if (e === "sleepy" || e === "curious") {    // small
+    for (let x = 13; x <= 15; x++) p.dot(x, my, OUTC);
   } else {
     for (let x = 12; x <= 16; x++) p.dot(x, my - (x === 16 ? 1 : 0), OUTC);
   }

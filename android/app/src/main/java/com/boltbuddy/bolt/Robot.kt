@@ -11,6 +11,7 @@ class Pose {
     var alert = false
     var flash = false
     var eyes: String? = null      // null, "x", "happy", "dazed"
+    var feel: String? = null      // his mood when eyes is null (Faces.FEELS; null = content)
     var blink = false
     var mouth = false
     var arms = "down"             // down, up, wave, wave2, flop, hold, eat
@@ -157,28 +158,9 @@ object Robot {
             }
             else -> { px(3, 3 + by, 12, 8); px(4, 4 + by, 10, 6, pal.body) }
         }
-        px(5, 5 + by, 8, 4, SCREEN)
+        px(4, 4 + by, 10, 6, SCREEN)                    // a big face screen, so his face reads at a glance
         if (pose.crack) for ((cx, cy) in listOf(5 to 5, 6 to 6, 7 to 6, 7 to 7, 8 to 8, 12 to 5, 11 to 6)) px(cx, cy + by, 1, 1, CRACK)
-
-        // ---- eyes
-        when {
-            pose.eyes == "x" -> for (ex in intArrayOf(7, 10)) {
-                px(ex, 5 + by, 1, 1, eye); px(ex + 2, 5 + by, 1, 1, eye); px(ex + 1, 6 + by, 1, 1, eye)
-                px(ex, 7 + by, 1, 1, eye); px(ex + 2, 7 + by, 1, 1, eye)
-            }
-            pose.eyes == "happy" -> {
-                for (ex in intArrayOf(7, 10)) { px(ex, 6 + by, 1, 1, eye); px(ex + 1, 5 + by, 1, 1, eye); px(ex + 2, 6 + by, 1, 1, eye) }
-                px(8, 8 + by, 3, 1, eye)
-            }
-            pose.eyes == "dazed" -> { px(7, 7 + by, 2, 1, eye); px(11, 5 + by, 1, 3, eye) }
-            pose.blink -> { px(7, 7 + by, 2, 1, eye); px(10, 7 + by, 2, 1, eye) }
-            else -> {
-                val eh = if (alert) 3 else 2
-                val oy = if (alert) 0 else 1
-                px(8, 5 + by + oy, 1, eh, eye); px(11, 5 + by + oy, 1, eh, eye)
-            }
-        }
-        if (pose.mouth) px(9, 8 + by, 2, 1, eye)
+        Faces.face({ x, y, w, h, c -> px(x, y, w, h, c) }, pose, eye, Color.WHITE, by, intArrayOf(5, 11), 5, 8, 2, 9)
 
         // ---- neck + body
         px(8, 11 + by, 2, 1)
