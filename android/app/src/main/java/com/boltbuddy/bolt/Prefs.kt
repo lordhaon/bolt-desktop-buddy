@@ -52,6 +52,8 @@ object Prefs {
     var shareHome: String get() = str("share_home", ""); set(v) = put("share_home", v)
     var syncState: String get() = str("sync_state", "{}"); set(v) = put("sync_state", v)
     var pcArt: String get() = str("pc_art", ""); set(v) = put("pc_art", v)          // the PC's pictures of its buddy (Art.kt)
+    var chatTab: String get() = str("chat_tab", "main"); set(v) = put("chat_tab", v)     // the open chat tab (Chats.kt)
+    var learnOnOwn: Boolean get() = sp.getBoolean("learn_on_own", true); set(v) = put("learn_on_own", v)
 
     var name: String get() = str("name", "Bolt"); set(v) = put("name", v)
     var personality: String

@@ -12,7 +12,6 @@ import java.util.Locale
 
 /** Chat with the Ollama server (same one the PC Bolt uses). Callbacks arrive on the main thread. */
 object Ai {
-    val history = ArrayList<Pair<String, String>>()      // role, content
     private val main = Handler(Looper.getMainLooper())
 
     /** What your buddy is, like the PC's animal blurbs. */
@@ -32,14 +31,20 @@ object Ai {
         "user's phone screen, walking along the bottom. ${Robots.blurb(Robot.fullLook(Prefs.look)["animal"]!!)}${Pet.mood()}${Prefs.personality} Keep replies short (1-3 sentences) unless " +
         "asked for detail. Reminders and tricks are handled by your app, not by you: never claim you set a reminder. " +
         "If the user wants one, tell them to say 'remind me in 10 minutes to stretch'. " +
-        "Current date and time: ${SimpleDateFormat("EEEE, MMMM d yyyy, h:mm a", Locale.getDefault()).format(Date())}."
+        "Current date and time: ${SimpleDateFormat("EEEE, MMMM d yyyy, h:mm a", Locale.getDefault()).format(Date())}." + Chats.prompt()
 
-    fun chat(userText: String, onToken: (String) -> Unit, onDone: (String) -> Unit, onError: (String) -> Unit) {
-        history.add("user" to userText)
-        while (history.size > 20) history.removeAt(0)
+    /** Answer the conversation in a chat tab (Chats.kt), which already has what you just said. */
+    fun chat(tab: String, onToken: (String) -> Unit, onDone: (String) -> Unit, onError: (String) -> Unit) {
         val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt()))
-        history.forEach { (r, c) -> msgs.put(JSONObject().put("role", r).put("content", c)) }
-        stream(msgs, onToken, { full -> history.add("assistant" to full); onDone(full) }, onError)
+        Chats.history(tab).forEach { (r, c) -> msgs.put(JSONObject().put("role", r).put("content", c)) }
+        stream(msgs, onToken, onDone, onError)
+    }
+
+    /** A quiet one-off question with its own instructions (learning about you). */
+    fun ask(system: String, prompt: String, temperature: Double, onDone: (String) -> Unit, onError: (String) -> Unit) {
+        val msgs = JSONArray().put(JSONObject().put("role", "system").put("content", system))
+            .put(JSONObject().put("role", "user").put("content", prompt))
+        stream(msgs, {}, onDone, onError, temperature = temperature)
     }
 
     fun oneLiner(prompt: String, onDone: (String) -> Unit, onError: (String) -> Unit) {

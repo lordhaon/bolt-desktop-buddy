@@ -158,7 +158,13 @@ class FriendsActivity : Activity() {
                 isChecked = Prefs.shareHome == f.id
                 setOnClickListener { if (isChecked) { isChecked = false; confirmShare(f) } else { Sync.setHome(""); refresh() } }
             })
-            if (Prefs.shareHome == f.id && Sync.status.isNotEmpty()) c.addView(label(Sync.status, 13f, "#8f98a8"))
+            if (Prefs.shareHome == f.id) {
+                val host = Sync.hostId()
+                val me = host == Prefs.linkId
+                c.addView(label("👑 Host: " + if (me) "this phone" else if (host == f.id) f.display else "another device", 14f, "#cfd6e4"))
+                if (Sync.status.isNotEmpty()) c.addView(label(Sync.status, 13f, "#8f98a8"))
+                c.addView(button(if (me) "👑 Make ${f.display} the host" else "👑 Make this phone the host") { confirmHost(f, if (me) f.id else Prefs.linkId) })
+            }
             list.addView(c)
         }
 
@@ -243,6 +249,15 @@ class FriendsActivity : Activity() {
                 "are combined and stay the same on both.\n\nAlso turn sharing on over there: right-click him → Menu → Friends → Bot friends, pick this phone, " +
                 "and tick \"This is my own device\".")
             .setPositiveButton("Share") { _, _ -> Sync.setHome(f.id); refresh() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmHost(f: BotLink.Friend, fid: String) {
+        val who = if (fid == Prefs.linkId) "this phone" else f.display
+        AlertDialog.Builder(this).setTitle("Make $who the host?")
+            .setMessage("Your other devices keep in step with the host, and its copy wins when two changes tie. Nothing is lost: " +
+                "everything is shared first." + if (fid == Prefs.linkId) "\n\nKeep Bolt running on this phone so your PC can reach it." else "")
+            .setPositiveButton("Make it the host") { _, _ -> Sync.makeHost(fid); refresh() }
             .setNegativeButton("Cancel", null).show()
     }
 

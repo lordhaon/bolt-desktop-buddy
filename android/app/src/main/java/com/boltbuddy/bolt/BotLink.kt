@@ -459,7 +459,7 @@ object BotLink {
         online[fid] = System.currentTimeMillis()
         if (f.ip != r.ip) { f.ip = r.ip; saveFriends() }
         if (r.path.startsWith("/upload/")) return srvUpload(sock, r, fid, key)
-        val o = JSONObject(String(LinkCrypto.open(key, body(r), r.path.toByteArray())))
+        val o = JSONObject(String(LinkCrypto.open(key, body(r, if (r.path == "/sync") 8L shl 20 else 1L shl 20), r.path.toByteArray())))
         fresh(o)
         val moved = o.has("addrs") && mergeAddrs(f, cleanAddrs(o.optJSONArray("addrs")), r.ip)
         if (updateLook(f, o) or moved) saveFriends()
@@ -469,6 +469,11 @@ object BotLink {
                 reply(sock, 200, LinkCrypto.seal(key, JSONObject().put("ok", true).toString().toByteArray(), r.path.toByteArray()), false)
             }
             "/offer" -> srvOffer(sock, f, key, o)
+            "/sync" -> {                                  // this phone is the host, and your PC asks (Sync.serve)
+                val ans = Sync.serve(f.id, o)
+                if (ans.has("error")) replyErr(sock, if (ans.optString("error") == "sharing is off") 403 else 400, ans.optString("error"))
+                else reply(sock, 200, LinkCrypto.seal(key, ans.toString().toByteArray(), r.path.toByteArray()), false)
+            }
             else -> replyErr(sock, 404, "unknown")
         }
     }

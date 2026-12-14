@@ -80,7 +80,7 @@ assert "on what you copied" in r and "room 4" in asked[-1][-1]["content"], r
 QGuiApplication.clipboard().setText("")
 pump(.1)
 assert "no text on the clipboard" in say("summarize my clipboard into a note")
-b.history.append({"role": "assistant", "content": "Octopuses have three hearts."})
+S.add_msg(b.sync_state, b.chat_tab, "a", "Octopuses have three hearts.", int(time.time() * 1000))   # what he said last
 assert "Saved what I said" in say("save that as a note")
 assert N.find("octopuses")
 def broken_ai(msgs, temperature=None):

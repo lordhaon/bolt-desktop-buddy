@@ -26,7 +26,7 @@ from PySide6.QtGui import (QAction, QColor, QCursor, QFont, QFontMetrics, QIcon,
                            QPainter, QPainterPath, QPen, QPixmap)
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QMenu, QPushButton, QSystemTrayIcon,
-                               QTextBrowser, QVBoxLayout, QWidget)
+                               QTabBar, QTextBrowser, QVBoxLayout, QWidget)
 
 try:
     import winsound
@@ -53,7 +53,9 @@ from secrets_store import set_secret
 import botlink
 from delivery import SEND_TO, DeliveryMixin
 from sharing import SharingMixin
+from chats import ChatsMixin
 import notes as notelib
+import sync_core
 import feelings
 from faces import face
 from asking import AskingMixin
@@ -1020,14 +1022,24 @@ def line_icon(path, color, size=20):
 
 
 class ChatBox(QWidget):
+    """The pop-up chat, with tabs: each tab is its own conversation (kept in sync_core's "chat", shared with your devices).
+    What you and he say is saved (said); other lines (notes, a friend's message) stay in the tab until Bolt closes."""
     send = Signal(str)
     closed = Signal()
     talk = Signal()            # the mic button
+    said = Signal(str, str)    # (who, text): a finished line from you or him, to keep in the tab
+    tab_picked = Signal(str)
+    tab_new = Signal()
+    tab_menu = Signal(str, str)   # (tab, "rename" | "clear" | "close")
 
     def __init__(self, title):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
-        self.resize(360, 340)
+        self.resize(380, 380)
+        self.me = "Bolt"           # his name: lines from him or "You" are saved, the rest are extra
+        self.tab = "main"
+        self.extra = {}            # tab -> [(ms, html)]: lines that aren't saved
+        self._stream = None        # [who, text so far] while his answer is coming in
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 16, 14, 14)
         top = QHBoxLayout()
@@ -1043,6 +1055,35 @@ class ChatBox(QWidget):
         top.addStretch()
         top.addWidget(close)
         lay.addLayout(top)
+        tabs = QHBoxLayout()
+        tabs.setSpacing(4)
+        self.tabs = QTabBar()
+        self.tabs.setExpanding(False)
+        self.tabs.setDrawBase(False)
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.setElideMode(Qt.ElideRight)
+        self.tabs.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tabs.customContextMenuRequested.connect(self._tab_menu)
+        self.tabs.tabBarDoubleClicked.connect(lambda i: i >= 0 and self.tab_menu.emit(self.tabs.tabData(i), "rename"))
+        self.tabs.currentChanged.connect(self._picked)
+        self.tabs.setToolTip("Each tab is its own chat. Double-click to rename, right-click to clear or close.")
+        self.tabs.setStyleSheet(
+            "QTabBar::tab{color:#9fb3c8;background:#0f1720;border:1px solid #2b3a4a;border-radius:7px;"
+            "padding:3px 9px;margin-right:3px;font:9pt 'Segoe UI';max-width:110px;}"
+            "QTabBar::tab:selected{color:#e6edf3;border-color:#3a8fd1;background:#16273a;}"
+            "QTabBar::tab:hover{color:#e6edf3;}")
+        plus = QPushButton("+")
+        plus.setFixedSize(26, 24)
+        plus.setCursor(Qt.PointingHandCursor)
+        plus.setToolTip("New chat")
+        plus.setAccessibleName("New chat")
+        plus.setStyleSheet("QPushButton{color:#cfe9ff;background:#0f1720;border:1px solid #2b3a4a;border-radius:7px;"
+                           "font:bold 12pt 'Segoe UI';}QPushButton:hover{border-color:#6ec6ff;}")
+        plus.clicked.connect(self.tab_new.emit)
+        tabs.addWidget(self.tabs, 1)
+        tabs.addWidget(plus)
+        lay.addLayout(tabs)
+        self._filling = False
         self.log = QTextBrowser()
         self.log.setOpenExternalLinks(True)
         self.log.setStyleSheet("QTextBrowser{background:#0f1720;color:#e6edf3;border:1px solid #2b3a4a;"
@@ -1085,19 +1126,97 @@ class ChatBox(QWidget):
             self.input.clear()
             self.send.emit(t)
 
-    def add(self, who, text, color="#7dffb0"):
+    @staticmethod
+    def _line(who, text, color):
         color = themes.recolor(color, themes.name())
-        self.log.append(f'<b style="color:{color}">{html.escape(who)}:</b> {html.escape(text)}')
+        return f'<b style="color:{color}">{html.escape(who)}:</b> ' + html.escape(text).replace("\n", "<br>")
+
+    def _bottom(self):
         self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
+
+    def add(self, who, text, color="#7dffb0"):
+        """A line in the open tab. Empty text from him starts an answer that add_stream fills in (end_stream ends it)."""
+        self.end_stream()
+        line = self._line(who, text, color)
+        self.log.append(line)
+        self._bottom()
+        if who in ("You", self.me):
+            if text:
+                self.said.emit(who, text)
+            else:
+                self._stream = [who, ""]
+        else:
+            self.extra.setdefault(self.tab, []).append((int(time.time() * 1000), line))
 
     def add_stream(self, text):
         c = self.log.textCursor()
         c.movePosition(c.MoveOperation.End)
         c.insertText(text)
-        self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
+        if self._stream:
+            self._stream[1] += text
+        self._bottom()
+
+    def end_stream(self):
+        """His answer is all here: keep it."""
+        s, self._stream = self._stream, None
+        if s and s[1].strip():
+            self.said.emit(s[0], s[1].strip())
 
     def note(self, text):
-        self.log.append(f'<i style="color:{themes.panel()["muted"]}">{html.escape(text)}</i>')
+        self.end_stream()
+        line = f'<i style="color:{themes.panel()["muted"]}">{html.escape(text)}</i>'
+        self.log.append(line)
+        self.extra.setdefault(self.tab, []).append((int(time.time() * 1000), line))
+
+    def streaming(self):
+        return self._stream is not None
+
+    def set_tabs(self, tabs, current):
+        """tabs: [(id, name)]. Shows them, with `current` picked (without telling anyone)."""
+        self._filling = True
+        try:
+            while self.tabs.count() > len(tabs):
+                self.tabs.removeTab(self.tabs.count() - 1)
+            for i, (k, name) in enumerate(tabs):
+                if i >= self.tabs.count():
+                    self.tabs.addTab(name)
+                self.tabs.setTabText(i, name)
+                self.tabs.setTabData(i, k)
+                self.tabs.setTabToolTip(i, name)
+            ids = [k for k, _ in tabs]
+            self.tab = current if current in ids else ids[0]
+            self.tabs.setCurrentIndex(ids.index(self.tab))
+        finally:
+            self._filling = False
+
+    def show_messages(self, msgs, name):
+        """The open tab's saved messages ([{"r", "t", "at"}]) and its extra lines, in order."""
+        if self._stream:
+            return                 # not while he's answering; it's shown again once he's done
+        lines = [(m["at"], self._line("You", m["t"], "#6ec6ff") if m["r"] == "u" else self._line(name, m["t"], "#7dffb0"))
+                 for m in msgs] + self.extra.get(self.tab, [])
+        self.log.setHtml("<br>".join(h for _, h in sorted(lines, key=lambda x: x[0])))
+        self._bottom()
+
+    def _picked(self, i):
+        if self._filling or i < 0:
+            return
+        self.end_stream()
+        self.tab = self.tabs.tabData(i)
+        self.tab_picked.emit(self.tab)
+
+    def _tab_menu(self, pos):
+        i = self.tabs.tabAt(pos)
+        if i < 0:
+            return
+        k = self.tabs.tabData(i)
+        m = QMenu(self)
+        m.setStyleSheet(themes.menu_qss(themes.name()))
+        for label, what in (("Rename…", "rename"), ("Clear this chat", "clear"),
+                            ("Close tab" if k not in sync_core.FIXED_TABS else None, "close")):
+            if label:
+                m.addAction(label).triggered.connect(lambda _=False, w=what: self.tab_menu.emit(k, w))
+        m.exec(self.tabs.mapToGlobal(pos))
 
     def open_box(self):
         self.show()
@@ -1139,7 +1258,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1271,7 +1390,6 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
         self.media_watcher.start()
         self.portals = (Portal(self.scale), Portal(self.scale))
 
-        self.history = []
         self.workers = set()
         self.busy = False
         self.server_ok = None
@@ -1302,6 +1420,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
         self.init_sharing(self.link, REMINDERS_PATH.with_name(SYNC_NAME), lambda look: full_look(look),
                           draw=lambda p, s, pose, look: draw_robot(p, s, pose, look),
                           art_info=lambda look: (ANIMAL_NAMES.get(look.get("animal"), ""), is_robot(look)))
+        self.init_chats()
         self.init_pet()
         self.init_focus(REMINDERS_PATH.with_name("focus.json"))
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
@@ -1355,6 +1474,8 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
         return area.bottom() - self.height() + 1 + PAD_BOT * self.scale
 
     def chat_title(self):
+        if getattr(self, "chat", None) is not None:
+            self.chat.me = self.cfg["name"]          # his lines are the ones kept in the tab
         return f"{self.cfg['name']}  ·  {model_name(self.cfg)}"
 
     def theme_name(self):
@@ -1399,7 +1520,8 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
                 "'turn off the kitchen light', 'what's the temperature outside' or 'check my email'. "
                 f"Your app also has these skills (they answer on their own when the user asks): "
                 f"{self.skill_mgr.summary() if hasattr(self, 'skill_mgr') else ''}. "
-                f"Current date and time: {datetime.now():%A, %B %d %Y, %I:%M %p}.")
+                f"Current date and time: {datetime.now():%A, %B %d %Y, %I:%M %p}."
+                + (self.memory_prompt() if hasattr(self, "sync_state") else ""))
 
     def speak(self, text):
         self.voice.say(text)
@@ -2789,6 +2911,10 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
             self.skill_mgr.plugins.tell("on_message", text, self.asked_by)
         if not (skip_ha or skip_skills) and self.skill_mgr.try_handle(text, voice, first=True):
             return                                         # your own routines and shortcuts come before anything else
+        if not (skip_ha or skip_skills):
+            said = self.memory_command(text)               # "remember that …", "forget …" (chats.py)
+            if said:
+                return self.say_logged(said, 8)
         if OPEN_MENU.match(text.strip()):
             return self.open_menu()
         m = SEND_TO.match(text.strip())
@@ -2840,9 +2966,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
             if voice and not self.chat.isVisible():
                 return self.say("Hang on, I'm still thinking…", 3)
             return self.chat.note("Hang on, I'm still thinking…")
-        self.history.append({"role": "user", "content": text})
-        self.history = self.history[-int(self.cfg["max_history"]):]
-        msgs = [{"role": "system", "content": self.system_prompt()}] + self.history
+        msgs = [{"role": "system", "content": self.system_prompt()}] + self.history     # the open tab (chats.py)
         if voice and not self.chat.isVisible():     # answer in the bubble and out loud
             buf = []
 
@@ -2856,7 +2980,6 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
                     on_fail=lambda err: self.chat.note(err))
 
     def on_voice_reply(self, text):
-        self.history.append({"role": "assistant", "content": text})
         self.chat.add(self.cfg["name"], text)
         self.bubble.show_text(text.strip(), max(6, min(20, len(text) / 12)))
         self.bubble.place_over(self, self.area())
@@ -2987,7 +3110,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
         self.on_user_message(text, voice=True)
 
     def on_reply(self, text):
-        self.history.append({"role": "assistant", "content": text})
+        self.chat.end_stream()          # kept in the open tab (chats.py)
         if self.cfg.get("speak_chat", True):
             self.speak(text)
 
@@ -3071,9 +3194,8 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
             self.chat.title.setText(self.chat_title())
             self.chat.note(f"Switched to {rest.strip()}.")
         elif cmd == "clear":
-            self.history.clear()
-            self.chat.log.clear()
-            self.chat.note("Memory wiped. Who are you again?")
+            self.clear_chat()
+            self.chat.note("This chat starts over. (What I remember about you stays: Menu → Memories.)")
         elif cmd == "open":
             self.open_app(rest)
         elif cmd == "hop":
@@ -3655,10 +3777,10 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, AskingMixin, CalendarMixin
             text = text.strip()
             if not text:
                 return
-            # remember it so your reply continues this conversation
-            self.history.append({"role": "assistant", "content": text})
-            self.history = self.history[-int(self.cfg["max_history"]):]
-            if not in_chat:
+            # kept in the open tab, so your reply continues this conversation
+            if in_chat:
+                self.chat.end_stream()
+            else:
                 self.chat.add(name, text)
                 self.pending_convo = True
             self.speak(text)

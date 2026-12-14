@@ -434,7 +434,7 @@ class BotLink(QObject):
         f["ip"] = h.client_address[0]
         if path.startswith("/upload/"):
             return self._srv_upload(h, fid, key)
-        body = self._read_body(h)
+        body = self._read_body(h, 8 << 20 if path == "/sync" else 1 << 20)     # chat tabs make a shared bot bigger
         try:
             obj = json.loads(self.open_(key, body, path.encode()))
         except InvalidTag:                         # one of us has a new key since we paired

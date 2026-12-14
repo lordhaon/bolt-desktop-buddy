@@ -149,6 +149,10 @@ class MenuActivity : Activity() {
         if (Sync.on) row("🧩", "Plugins", "Things the PC added") { open(PluginsActivity::class.java) }
         row("📡", "Nearby signals", "Wi-Fi and Bluetooth around you") { open(SignalsActivity::class.java) }
         head(Prefs.name)
+        val mems = Chats.memories().size
+        row("🧠", "Memories", if (mems == 0) "What he remembers about you" else "$mems thing${if (mems == 1) "" else "s"} he remembers about you") {
+            open(MemoriesActivity::class.java)
+        }
         row("⚙", "Settings", "His look, name, voice and theme") { open(SettingsActivity::class.java) }
         if (svc?.floating == true) {
             row("🏠", "Open the app", "His home screen") { open(MainActivity::class.java) }

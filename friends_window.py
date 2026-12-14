@@ -61,10 +61,22 @@ class FriendsWindow(QDialog):
         lay.addLayout(row)
         lay.addWidget(self.auto)
         self.share = QCheckBox(f"This is my own device: share {bot.cfg.get('name', 'Bolt')} with it")
-        self.share.setToolTip("Your reminders, and his name, look, theme and personality, stay the same on both.\n"
-                              "Turn it on there too. Passwords and keys are never shared.")
+        self.share.setToolTip("Your reminders, notes, chats, what he remembers about you, lists, and his name, look, theme\n"
+                              "and personality stay the same on both. Turn it on there too. Passwords and keys are never shared.")
         self.share.clicked.connect(self._share)
         lay.addWidget(self.share)
+        hrow = QHBoxLayout()
+        self.host_lbl = QLabel()
+        self.host_lbl.setToolTip("Your other devices keep in step with the host. Its copy wins a tie, and a device you add takes on its bot.")
+        self.host_btn = QPushButton("Make it the host")
+        self.host_btn.setToolTip("Your other devices will sync with this one instead. Nothing is lost when you switch.")
+        self.host_btn.clicked.connect(lambda: self._host(self._fid()))
+        self.host_me = QPushButton("Make this PC the host")
+        self.host_me.clicked.connect(lambda: self._host(self.link.id))
+        hrow.addWidget(self.host_lbl, 1)
+        hrow.addWidget(self.host_btn)
+        hrow.addWidget(self.host_me)
+        lay.addLayout(hrow)
         self.may = {}
         for key, text, tip in (
                 ("skills", "Let it use my skills", "Lists, weather, timers, PC status... from your phone.\n"
@@ -134,6 +146,7 @@ class FriendsWindow(QDialog):
             it = QListWidgetItem(f"{'🟢' if on else '⚪'}  {who}"
                                  f"{'  ·  auto-accept' if f.get('auto_accept') else ''}"
                                  f"{'  ·  🔄 shares ' + self.link.name if f.get('share') else ''}"
+                                 f"{'  ·  👑 host' if f.get('share') and self.bot.host_id() == fid else ''}"
                                  f"{f'  ·  💬 {unread} new' if unread else ''}")
             it.setData(Qt.UserRole, fid)
             self.friends.addItem(it)
@@ -168,6 +181,24 @@ class FriendsWindow(QDialog):
         for k, c in self.may.items():
             c.setEnabled(bool(f.get("share")))
             c.setChecked(bool(f.get("share") and f.get(k)))
+        host, sharing = self.bot.host_id(), self.bot.sharing
+        where = "this PC" if host == self.link.id else (self.link.display(host) if host in self.link.friends else "a device you no longer share with")
+        status = self.bot.client_status() if host != self.link.id else ""
+        self.host_lbl.setText((f"👑 Host: {where}" + (f"  ·  {status}" if status else "")) if sharing else "")
+        self.host_btn.setVisible(sharing)
+        self.host_me.setVisible(sharing)
+        self.host_btn.setEnabled(bool(f.get("share")) and host != fid)
+        self.host_me.setEnabled(host != self.link.id)
+
+    def _host(self, fid):
+        if not fid:
+            return
+        who = "this PC" if fid == self.link.id else self.link.display(fid)
+        if QMessageBox.question(self, "Pick the host", f"Make {who} the host?\n\nYour other devices will keep in step with it, "
+                                "and its copy wins when two changes tie. Nothing is lost: everything is shared first.") != QMessageBox.Yes:
+            return
+        self.bot.make_host(fid)
+        self.refresh()
 
     def _auto(self, on):
         fid = self._fid()

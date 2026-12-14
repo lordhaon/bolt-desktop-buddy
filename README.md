@@ -79,6 +79,14 @@ card shows.
   counts repeat drops. Flick sideways as you let go to throw it. Clicking it while it's
   down gets a complaint. To add your own lines, edit `OUCH`, `OUCH_REPEAT`, `POKE` and `PICKUP` in `bot.py`.
 - **The tray icon** (right-click): the full list: Menu…, Chat, Listen now, Come here, Muted and Quit. **Menu…** opens the menu window. (Also `/menu`, or "open your menu".)
+- **Chat tabs:** the pop-up chat has a tab for each conversation. **Chat** and **Watch** (what you say on your watch) are
+  always there; **+** starts a new one. Each tab is its own conversation for the AI, and it's saved (the newest 80 messages),
+  so it's still there after a restart. Double-click a tab to rename it; right-click to clear or close it. `/clear` starts
+  the open tab over. With sharing on, your phone has the same tabs. The code: `chats.py`.
+- **Memories:** say "remember that my dog is called Max" and he keeps it, and uses it when you chat. "What do you remember
+  about me" lists them; "forget my dog" forgets. He also picks up lasting facts on his own after a few messages (the AI
+  reads the chat and notes things like the names of your pets or what you like). See, add and delete them in
+  **Menu → Memories**, where you can also turn the learning off. With sharing on, your phone knows them too.
 - Chat commands: `/remind 10m stretch`, `/remind 3:30pm call mom`, `/reminders`,
   `/model qwen2.5:7b`, `/clear`, `/mute`, `/help`.
   Plain English also works, for example:
@@ -428,12 +436,19 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   This copies his name, look (robot or animal), personality, AI server/model, voice (male/female, pitch, speed and the robot effect)
   and (optionally) your reminders. The phone uses Google's voices, so it sounds close to the PC but not identical.
   It never copies API keys, the Home Assistant token or the email password.
-- **One bot on both (sharing):** the PC is his home, and the phone keeps in step with it: reminders, notes, name, look, theme and personality.
+- **One bot on both (sharing):** one device is the host and the other keeps in step with it: reminders, notes, chat tabs,
+  what he remembers about you, your lists and weather city, name, look, theme and personality.
   - **Turn it on in both places:** on the PC, **Bot friends…** → pick your phone → **This is my own device**. On the phone, **Friends** → your PC → **This is my own PC**.
   - The phone takes on the PC's bot to begin with, and the two reminder lists are combined. After that the latest change wins, and a deleted reminder stays deleted.
   - It syncs about every 20 seconds and right after a change on the phone, at home or over a VPN. Out of reach, each keeps its own copy and catches up later.
   - A reminder goes off on both. Pressing **Done** on one doesn't close it on the other; **Snooze** adds it again on both.
-  - It goes over the encrypted bot link, and only to a device you've ticked. Keys, passwords, voice and chats aren't shared.
+  - **The host:** the PC, unless you pick another. Change it on the PC in **Bot friends…** (**Make it the host** / **Make
+    this PC the host**) or on the phone in **Friends** → your PC (**Make this phone the host**). The others sync with the host,
+    its copy wins when two changes tie, and a device you add takes on its bot. Nothing is lost when you switch: everything
+    is shared first. With the phone as host, keep Bolt running on it so the PC can reach it.
+  - It goes over the encrypted bot link, and only to a device you've ticked. Keys, passwords and voice aren't shared, and
+    neither is anything that opens or runs things ("open my stuff" names, routines, scripts), so another device can't change
+    what your PC runs.
   - **The pet game comes along:** XP, level, coins, hats, decorations you own and best scores are one total on both, even when both earned some while apart. He wears the same hat on the PC.
     On the PC, the Home page of **Menu…** shows his level and lets you wear or buy hats. Spending time with him there earns XP too: clicking him (1), chatting (2), picking him up and throwing him (2), asking for a trick (3) and ticking off a reminder (4), each with a short rest in between.
     Food, energy and mood, the mini-games and putting out decorations stay on the phone.
@@ -453,6 +468,8 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   - It's saved on the phone, and shared with your PC if you turn that on (`Pet.kt`, `PetArt.kt`, `GameActivity.kt`, `ShopActivity.kt`).
 - **On the phone:**
   - **Chat** by typing or with the 🎙 button. Replies show in his bubble and are spoken. (When he's roaming, tap him to chat.)
+    Tabs above the chat work like the PC's: **Chat**, **Watch**, and **+** for more; long-press a tab to rename, clear or
+    close it. "Remember that…" works here too, and **Menu → 🧠 Memories** shows what he remembers (`Chats.kt`, `Shared.kt`).
   - **Long-press** for his menu: round buttons for Chat, Talk, Take a note, Remind me, Notes, Routines, Tricks and Settings,
     then the rest in groups (Every day, Do things, and his own), with counts for your notes and reminders. Tap **Tricks** to show them.
   - **Drag and drop** him: he crashes, or catches himself with the rocket boots.
@@ -529,6 +546,7 @@ phone the watch is paired with, so that phone needs Bolt 2.10.3 or newer.
 - **The app:** his needs, a big 🎙 to talk, 🍎 feed, 😴 nap, 🤸 a trick, ⌨ type, his answer in a bubble, and your next reminders.
 - **Talking:** say anything you'd say in the phone's chat (reminders, notes, questions, your PC's skills, the AI). The phone
   answers and the answer comes back to the watch (as a notification if you've closed the app).
+- **Its chats** are kept in the **Watch** tab of the phone's chat (and the PC's, with sharing on).
 - **His voice:** he reads his answer out loud (the first couple of sentences) after you ask him something. 🔊 / 🔇 in
   the app turns it on or off.
 - **Reminders** already reach the watch as phone notifications, with Snooze and Done.

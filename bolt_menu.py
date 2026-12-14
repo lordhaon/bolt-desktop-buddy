@@ -151,6 +151,7 @@ ICONS = {
     "Shortcuts": "M3 7h7l2 2h9v10H3z", "Scripts": "M8 8l-4 4 4 4M16 8l4 4-4 4", "Clipboard": "M8 4h8v3H8zM6 5H5v16h14V5h-1",
     "Look and voice": "M12 3a9 9 0 1 0 0 18c1.2 0 2-1 1.4-2.2-.6-1.2.2-2.8 1.6-2.8H18a3 3 0 0 0 3-3c0-5-4-10-9-10z",
     "Skills": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7",
+    "Memories": "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5V16h8v-2.5A6 6 0 0 0 12 3z",
     "Play": "M6 9h12a4 4 0 0 1 0 8l-3-2H9l-3 2a4 4 0 0 1 0-8zM8 12v2M7 13h2",
     "Friends & phone": "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M16 5a3 3 0 0 1 0 6M21 20a6 6 0 0 0-4-5.6",
     "Settings": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2",
@@ -1761,11 +1762,85 @@ class NotesPage(Page):
             self.fill()
 
 
+# ------------------------------------------------------------ memories
+class MemoriesPage(Page):
+    TITLE, ICON = "Memories", "🧠"
+    HELP = ("Things he remembers about you, and uses when you chat. Say \"remember that my dog is called Max\", or let him pick "
+            "things up on his own. With sharing on, your other devices know them too.")
+
+    def build(self):
+        self.add_box = QLineEdit(placeholderText="Something for him to remember…  (my favourite colour is green)")
+        self.add_box.returnPressed.connect(self.add)
+        self.lay.addLayout(row((self.add_box, 1), button("Remember", self.add, True)))
+        self.list = QListWidget()
+        self.list.setWordWrap(True)
+        self.list.setSelectionMode(QListWidget.ExtendedSelection)
+        self.list.itemSelectionChanged.connect(lambda: self.forget_btn.setEnabled(bool(self.list.selectedItems())))
+        self.lay.addWidget(self.list, 1)
+        self.learn = QCheckBox("Learn about me on his own (after a few messages he notes anything worth keeping)")
+        self.learn.clicked.connect(self.set_learn)
+        self.count = label(name="help")
+        self.forget_btn = button("Forget", self.forget)
+        self.lay.addLayout(row((self.count, 1), button("Forget all", self.forget_all), self.forget_btn))
+        self.lay.addWidget(self.learn)
+        self.bot._memories_page = lambda: self.isVisible() and self.fill()
+        self.setMinimumHeight(420)
+
+    def refresh(self):
+        self.learn.setChecked(bool(self.bot.cfg.get("learn_on_own", True)))
+        self.fill()
+
+    def fill(self):
+        import sync_core
+        mems = sync_core.memories(self.bot.sync_state)
+        self.list.clear()
+        for m in reversed(mems):
+            it = QListWidgetItem(("✨ " if m["s"] == "auto" else "🧠 ") + m["t"])
+            it.setToolTip("He worked this out from a chat" if m["s"] == "auto" else "You told him")
+            it.setData(Qt.UserRole, m["id"])
+            self.list.addItem(it)
+        self.count.setText(f"{len(mems)} memories  ·  🧠 you told him  ·  ✨ he picked up" if mems else
+                           f"{self.bot.cfg['name']} doesn't remember anything about you yet.")
+        self.forget_btn.setEnabled(False)
+
+    def add(self):
+        import chats
+        import sync_core
+        text = self.add_box.text().strip()
+        if text and sync_core.remember(self.bot.sync_state, text, chats.now_ms(), "you"):
+            self.bot.memories_saved()
+        self.add_box.clear()
+        self.fill()
+
+    def forget(self):
+        import chats
+        import sync_core
+        for it in self.list.selectedItems():
+            sync_core.forget(self.bot.sync_state, it.data(Qt.UserRole), chats.now_ms())
+        self.bot.memories_saved()
+        self.fill()
+
+    def forget_all(self):
+        import chats
+        import sync_core
+        mems = sync_core.memories(self.bot.sync_state)
+        if not mems or not yes(self, f"Forget all {len(mems)} memories? This can't be undone, and your other devices forget them too."):
+            return
+        for m in mems:
+            sync_core.forget(self.bot.sync_state, m["id"], chats.now_ms())
+        self.bot.memories_saved()
+        self.fill()
+
+    def set_learn(self, on):
+        self.bot.cfg["learn_on_own"] = bool(on)
+        self.bot.skill_mgr.save_config(self.bot.cfg)
+
+
 PAGES = [HomePage, RemindersPage, NotesPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ScriptsPage, CalendarPage, ClipboardPage, SkillsPage,
-         PlayPage, FriendsPage, SettingsPage]
+         MemoriesPage, PlayPage, FriendsPage, SettingsPage]
 LOOK = "Look and voice"               # not a page: it opens Customize
 GROUPS = [("", ["Home"]), ("Every day", ["Reminders", "Notes", "Focus timer", "Habits", "Calendar"]),
-          ("Do things", ["Routines", "Shortcuts", "Scripts", "Clipboard"]), ("Bolt", [LOOK, "Skills", "Play", "Friends & phone", "Settings"])]
+          ("Do things", ["Routines", "Shortcuts", "Scripts", "Clipboard"]), ("Bolt", [LOOK, "Skills", "Memories", "Play", "Friends & phone", "Settings"])]
 WORDS = {LOOK: "customize name colour color robot animal hat voice pitch speed personality theme", "Settings": "theme mute sound voice listen effects wheel"}
 
 

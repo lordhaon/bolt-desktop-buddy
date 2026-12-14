@@ -28,7 +28,9 @@ object SyncCore {
         val live get() = x < 0
     }
     data class State(val rem: Map<String, Rem> = emptyMap(), val prof: Map<String, Val> = emptyMap(), val pet: Pet.Share = Pet.Share(),
-                     val note: Map<String, Note> = emptyMap())
+                     val note: Map<String, Note> = emptyMap(), val chat: Map<String, SharedCore.Tab> = emptyMap(),
+                     val mem: Map<String, SharedCore.Mem> = emptyMap(), val kv: Map<String, SharedCore.Kv> = emptyMap(),
+                     val host: SharedCore.Host? = null)
 
     fun newId() = UUID.randomUUID().toString().replace("-", "").take(16)
     private fun okMs(v: Long) = v in 0 until 100_000_000_000_000L
@@ -84,7 +86,8 @@ object SyncCore {
                 if (note.size >= 5 * MAX_NOTES) break
             }
         }
-        return State(rem, prof, Pet.Share.parse(o?.optJSONObject("pet")), note)
+        return State(rem, prof, Pet.Share.parse(o?.optJSONObject("pet")), note, SharedCore.parseChat(o?.optJSONObject("chat")),
+            SharedCore.parseMem(o?.optJSONObject("mem")), SharedCore.parseKv(o?.optJSONObject("kv")), SharedCore.parseHost(o?.optJSONObject("host")))
     }
 
     fun json(s: State) = JSONObject().apply {
@@ -100,6 +103,10 @@ object SyncCore {
             }
         })
         put("pet", s.pet.json())
+        put("chat", SharedCore.chatJson(s.chat))
+        put("mem", SharedCore.memJson(s.mem))
+        put("kv", SharedCore.kvJson(s.kv))
+        put("host", SharedCore.hostJson(s.host))
         put("prof", JSONObject().apply {
             s.prof.forEach { (k, e) -> put(k, JSONObject().put("v", (e.v as? Map<*, *>)?.let { JSONObject(it) } ?: e.v).put("u", e.u)) }
         })
@@ -154,12 +161,12 @@ object SyncCore {
     fun toNotes(s: State) = s.note.filterValues { it.live }.map { (k, e) -> NoteItem(k, e.t, e.c, e.u) }.sortedByDescending { it.u }.take(MAX_NOTES)
 
     /** Record this phone's settings. One never seen before gets time 0, so a phone that joins takes on the home's bot. */
-    fun stampProfile(s: State, values: Map<String, Any>, now: Long, normLook: (Map<String, String>) -> Map<String, String> = { it }): State {
+    fun stampProfile(s: State, values: Map<String, Any>, now: Long, first: Long = 0, normLook: (Map<String, String>) -> Map<String, String> = { it }): State {
         val prof = LinkedHashMap(s.prof)
         for (k in PROFILE) {
             val v = cleanValue(k, values[k]) ?: continue
             val old = prof[k]
-            if (old == null) prof[k] = Val(v, 0)
+            if (old == null) prof[k] = Val(v, first)
             else if ((if (k == "look") normLook(lookOf(old.v)) else old.v) != v) prof[k] = Val(v, maxOf(now, old.u + 1))
         }
         return s.copy(prof = prof)
@@ -196,7 +203,42 @@ object SyncCore {
                 if (!t.live) note[k] = m.copy(x = maxOf(m.x, t.x))
             } else if (!t.live || t.u > m.u || (theirsWin && t.u == m.u)) note[k] = t
         }
-        return State(rem, prof, mine.pet.merge(theirs.pet, theirsWin), note) to show
+        return State(rem, prof, mine.pet.merge(theirs.pet, theirsWin), note, SharedCore.mergeChat(mine.chat, theirs.chat, theirsWin),
+            SharedCore.mergeMem(mine.mem, theirs.mem, now, theirsWin), SharedCore.mergeKv(mine.kv, theirs.kv, theirsWin),
+            SharedCore.mergeHost(mine.host, theirs.host, theirsWin)) to show
+    }
+
+    /** The same reminder made on two devices before they shared: keep one (sync_core.drop_doubles). */
+    fun dropDoubles(s: State, now: Long): State {
+        val seen = HashMap<Pair<String, String>, MutableList<Long>>()
+        val rem = LinkedHashMap(s.rem)
+        for (k in s.rem.keys.sorted()) {
+            val e = s.rem[k]!!
+            if (!e.live) continue
+            val key = e.t.trim().lowercase() to e.r
+            if (seen[key]?.any { kotlin.math.abs(e.d - it) < 60_000 } == true) rem[k] = Rem(0, "", "", now, false)
+            else seen.getOrPut(key) { ArrayList() }.add(e.d)
+        }
+        return s.copy(rem = rem)
+    }
+
+    /** A short fingerprint of a state: a device that already has it is told so instead of being sent it again. */
+    fun rev(s: State): String = java.security.MessageDigest.getInstance("SHA-256").digest(json(s).toString().toByteArray())
+        .take(8).joinToString("") { "%02x".format(it) }
+
+    /** The host's side of a sync (sync_core.answer): (new state, reply, reminders that just went off there). */
+    fun answer(state: State, req: JSONObject, now: Long): Triple<State, JSONObject, List<Rem>> {
+        var s = state
+        var show: List<Rem> = emptyList()
+        req.optJSONObject("state")?.let { theirs ->
+            val (merged, sh) = merge(s, parse(theirs), now, theirsWin = false)
+            s = dropDoubles(merged, now).let { it.copy(chat = SharedCore.dropOldTabs(it.chat, now)) }
+            show = sh
+        }
+        val r = rev(s)
+        val reply = JSONObject().put("ok", true).put("rev", r)
+        if (req.optString("rev") != r) reply.put("state", json(s))
+        return Triple(s, reply, show)
     }
 
     /** The reminder list this phone should have. */
@@ -204,36 +246,65 @@ object SyncCore {
         .map { (k, e) -> Reminder(e.d, e.t, e.r.ifEmpty { null }, k) }.sortedBy { it.due }
 }
 
-/** Keeps this phone's bot the same as the one on your PC (the "home"), through the bot link. Main thread, except the request. */
+/** Keeps this phone's bot the same as your other devices', through the bot link. Main thread, except the request.
+ * The host is the device the others sync with: the PC this phone shares with (Prefs.shareHome) unless another one was picked,
+ * which can be this phone. As the host, the phone answers the PC's syncs (serve) instead of asking. */
 object Sync {
     private const val EVERY = 20_000L
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private var busy = false
     private var again = false
     private var rev = ""
-    private var sent: SyncCore.State? = null       // what the home last had from us
+    private var sent: SyncCore.State? = null       // what the host last had from us
     private var started = false
+    /** The old host, to tell once that this phone is the host now. */
+    private var tell = ""
     /** For the friends screen: what happened last. */
     @Volatile var status = ""; private set
 
     val on get() = Prefs.shareHome.isNotEmpty()
 
-    private var state: SyncCore.State
-        get() = SyncCore.parse(try { JSONObject(Prefs.syncState) } catch (_: Exception) { null })
-        set(v) { Prefs.syncState = SyncCore.json(v).toString() }
+    /** The shared state. Chats and memories live here even when nothing is shared (Chats.kt). */
+    internal var state: SyncCore.State
+        get() {
+            val raw = Prefs.syncState
+            cached?.let { (r, s) -> if (r == raw) return s }        // read once, not on every look at a chat
+            return SyncCore.parse(try { JSONObject(raw) } catch (_: Exception) { null }).also { cached = raw to it }
+        }
+        set(v) { val raw = SyncCore.json(v).toString(); Prefs.syncState = raw; cached = raw to v }
+    private var cached: Pair<String, SyncCore.State>? = null
+
+    /** The host's link id: the PC this phone shares with, unless another device (maybe this phone) was picked. */
+    fun hostId(): String = state.host?.v ?: Prefs.shareHome
+    val isHost get() = on && hostId() == Prefs.linkId
 
     private val ticker = object : Runnable { override fun run() { sync(); main.postDelayed(this, EVERY) } }
 
     fun start() { if (!started) { started = true; main.postDelayed(ticker, 4000) } }
     fun stop() { started = false; main.removeCallbacks(ticker) }
 
-    /** Share the bot that lives on this friend (your PC), or "" to stop. Starts fresh: the PC's bot is taken on. */
+    /** Share the bot that lives on this friend (your PC), or "" to stop. Starts fresh: the PC's bot is taken on.
+     * Chats, memories and skills' data are kept (and combined with the PC's). */
     fun setHome(fid: String) {
         Prefs.shareHome = fid
-        Prefs.syncState = "{}"
-        rev = ""; sent = null; status = if (fid.isEmpty()) "" else "Connecting…"
+        val keep = state
+        state = SyncCore.State(chat = keep.chat, mem = keep.mem, kv = keep.kv)
+        rev = ""; sent = null; tell = ""; status = if (fid.isEmpty()) "" else "Connecting…"
         if (fid.isEmpty() && Art.id.isNotEmpty()) { Art.clear(); BoltService.instance?.reloadLook() }   // not the PC's buddy any more
         if (on) { Prefs.saveReminders(Prefs.reminders()); Prefs.saveNotes(Prefs.notes()); sync() }
+        Chats.changed()
+    }
+
+    /** Make a device the host: this phone (Prefs.linkId) or the PC. Everything is shared first, so nothing is lost. */
+    fun makeHost(fid: String) {
+        val old = hostId()
+        if (!on || fid == old) return
+        val s = stamped()
+        state = s.copy(host = SharedCore.Host(fid, maxOf(System.currentTimeMillis(), (s.host?.u ?: 0) + 1)))
+        if (fid == Prefs.linkId && BotLink.friend(old) != null) tell = old
+        rev = ""; sent = null
+        status = if (fid == Prefs.linkId) "👑 This phone is the host" else "Connecting…"
+        sync()
     }
 
     /** Called by Prefs.saveNotes with the notes about to be saved: returns them with ids, and notes the changes. */
@@ -266,15 +337,18 @@ object Sync {
 
     private fun stamped(): SyncCore.State {
         val s = state
-        val next = SyncCore.stampProfile(s, mine(), System.currentTimeMillis()) { Robot.fullLook(it) }.let { it.copy(pet = it.pet.merge(Pet.share(), true)) }
+        val next = SyncCore.stampProfile(s, mine(), System.currentTimeMillis(), first = if (isHost) 1 else 0) { Robot.fullLook(it) }
+            .let { it.copy(pet = it.pet.merge(Pet.share(), true), chat = SharedCore.withFixed(it.chat)) }
         if (next != s) state = next
         return next
     }
 
     fun sync() {
-        val home = Prefs.shareHome
-        if (home.isEmpty() || !BotLink.running) return
-        if (BotLink.friend(home) == null) return setHome("")      // unfriended
+        if (!on || !BotLink.running) return
+        if (BotLink.friend(Prefs.shareHome) == null) return setHome("")      // unfriended
+        val target = tell.ifEmpty { if (isHost) "" else hostId() }
+        if (target.isEmpty()) return
+        if (BotLink.friend(target) == null) { tell = ""; if (target != Prefs.shareHome) status = "⚠ The host isn't one of your bot friends any more."; return }
         if (busy) { again = true; return }
         if (Prefs.reminders().any { it.id.isEmpty() }) Prefs.saveReminders(Prefs.reminders())
         val s = stamped()
@@ -282,10 +356,10 @@ object Sync {
         val req = JSONObject().put("rev", rev).put("art", Art.id)     // "art": we can show the PC's pictures of its buddy
         if (s != sent) req.put("state", SyncCore.json(s))
         Thread({
-            val res = try { Result.success(BotLink.sync(home, req)) } catch (e: Exception) { Result.failure(e) }
+            val res = try { Result.success(BotLink.sync(target, req)) } catch (e: Exception) { Result.failure(e) }
             main.post {
                 busy = false
-                if (home == Prefs.shareHome) res.onSuccess { got(it, s) }.onFailure { status = problem(it.message ?: "") }
+                if (on) res.onSuccess { got(it, s, target) }.onFailure { status = problem(it.message ?: "") }
                 if (again) { again = false; kick() }
             }
         }, "bolt-sync").start()
@@ -294,25 +368,53 @@ object Sync {
     fun problem(m: String) = when (m) {
         "sharing is off" -> "⚠ Turn on sharing for this phone on the PC too (Bot friends)."
         "", "not friends", "pairing" -> "⚠ The pairing doesn't match any more. Tap Pair again."
-        "unknown" -> "⚠ The PC's Bolt needs an update first."
+        "unknown" -> "⚠ The other device's Bolt needs an update first."
         "stale or replayed request" -> "⚠ The phone's and the PC's clocks are too far apart."
-        else -> "Can't reach the PC right now. I'll keep trying."
+        else -> "Can't reach the host right now. I'll keep trying."
     }
 
-    private fun got(o: JSONObject, asked: SyncCore.State) {
+    private fun got(o: JSONObject, asked: SyncCore.State, target: String) {
+        val wasTell = target == tell
         sent = asked
         rev = o.optString("rev")
-        status = "✓ In step with the PC"
+        if (wasTell) tell = ""
+        status = if (isHost) "👑 This phone is the host" else "✓ In step with the host"
         Plugins.refresh()
         val newArt = o.optJSONObject("art")?.let { Art.store(it) } ?: false      // pictures of a buddy we can't draw (Art.kt)
         val theirs = o.optJSONObject("state")
         if (theirs == null) {
+            if (wasTell) { rev = ""; sent = null }
             if (newArt && applyProfile(state)) BoltService.instance?.let { it.reloadLook(); it.say("Fresh from the PC! How do I look?", 4) }
             return
         }
         val now = System.currentTimeMillis()
         val (next, show) = SyncCore.merge(stamped(), SyncCore.parse(theirs), now, theirsWin = true)
         sent = next.takeIf { it == SyncCore.parse(theirs) } ?: asked
+        if (wasTell) { rev = ""; sent = null }          // the old host: from now on we're the one asked
+        take(next, show)
+    }
+
+    /** As the host: another of your devices asks (on the bot link's thread). Returns the reply, or {"error"}. */
+    fun serve(fid: String, req: JSONObject): JSONObject {
+        if (fid != Prefs.shareHome) return JSONObject().put("error", "sharing is off")
+        val done = java.util.concurrent.CountDownLatch(1)
+        var reply = JSONObject().put("error", "busy")
+        main.post {
+            try {
+                val (next, r, show) = SyncCore.answer(stamped(), req, System.currentTimeMillis())
+                reply = r
+                if (r.has("state") || next != state) take(next, show)
+                if (isHost) status = "👑 This phone is the host"
+            } catch (e: Exception) { reply = JSONObject().put("error", "sync failed") }
+            done.countDown()
+        }
+        done.await(15, java.util.concurrent.TimeUnit.SECONDS)
+        return reply
+    }
+
+    /** A merged state: keep it, and bring everything here in line with it. */
+    private fun take(next: SyncCore.State, show: List<SyncCore.Rem>) {
+        val before = state
         state = next
         Pet.take(next.pet)
         val list = SyncCore.toReminders(next)
@@ -322,6 +424,7 @@ object Sync {
         if (applyProfile(next)) BoltService.instance?.let { it.reloadLook(); it.say("Fresh from the PC! How do I look?", 4) }
         if (show.isNotEmpty()) BoltService.instance?.showReminder(show.map { it.t to "" })
         BoltService.instance?.remindersChanged()
+        if (before.chat != next.chat || before.mem != next.mem) Chats.changed()
     }
 
     private fun applyProfile(s: SyncCore.State): Boolean {

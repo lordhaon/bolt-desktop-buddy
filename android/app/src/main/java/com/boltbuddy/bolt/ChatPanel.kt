@@ -46,7 +46,13 @@ class ChatPanel(private val host: Context, private val home: Boolean, private va
     }
 
     companion object {
+        /** What's on screen: the messages of the tab `shown`, and its extra lines. */
         val log = SpannableStringBuilder()
+        private var shown = ""
+        /** Lines that aren't saved (notes, "Asking the PC…"), per tab: (when, line). */
+        private val extra = HashMap<String, MutableList<Pair<Long, CharSequence>>>()
+        /** A panel is filling in an answer, so the log mustn't be redrawn under it. */
+        private var streaming = 0
         private const val REQ_SPEECH = 7
         private const val REQ_UNLOCK = 8
         const val REQ_PLACE = 10
@@ -57,6 +63,10 @@ class ChatPanel(private val host: Context, private val home: Boolean, private va
         private var pending: Pair<String, Long>? = null
     }
 
+    /** This panel's chat tab: the watch's always, otherwise the open one (Chats.current). */
+    private val tab get() = if (watch) "watch" else Chats.current
+    private var tabRow: LinearLayout? = null
+    private val redraw: () -> Unit = { if (streaming == 0) render() }
     private val logView: TextView
     private val scroll: ScrollView
     private val input: EditText
@@ -77,6 +87,20 @@ class ChatPanel(private val host: Context, private val home: Boolean, private va
 
     init {
         view = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
+        if (!watch && !voice) {                     // the tabs: Chat, Watch, your own (+), each its own conversation
+            val strip = LinearLayout(host).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            tabRow = LinearLayout(host).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            strip.addView(android.widget.HorizontalScrollView(host).apply { isHorizontalScrollBarEnabled = false; addView(tabRow) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            strip.addView(Ui.round(host, "+", "New chat") {
+                if (Chats.newTab() == null) note("That's ${SharedCore.MAX_TABS} tabs already. Close one first.")
+            }, Ui.roundLp(host, 36))
+            view.addView(strip)
+        }
+        view.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: android.view.View) { Chats.listen(redraw); render() }
+            override fun onViewDetachedFromWindow(v: android.view.View) { Chats.unlisten(redraw) }
+        })
         logView = TextView(host).apply { setTextColor(Theme.col("#e6e6e6")); textSize = 15f; setTextIsSelectable(true); setPadding(dp(4), dp(2), dp(4), dp(2)) }
         scroll = object : ScrollView(host) {
             // The log is selectable, so it can take focus when the input lets go; a plain ScrollView would then jump to the
@@ -106,25 +130,75 @@ class ChatPanel(private val host: Context, private val home: Boolean, private va
         view.addView(row)
         Plugins.init(host)
         FriendsActivity.ensureServiceAsync(host) {}       // warm up bot friends so "tell Sam …" knows who Sam is
-        if (log.isEmpty()) note("Hi! Ask me anything, say \"remind me in 10 minutes to stretch\", or \"do a backflip\".")
+        if (!watch) render()
+        if (!watch && Chats.messages(tab).isEmpty() && extra[tab].isNullOrEmpty())
+            note("Hi! Ask me anything, say \"remind me in 10 minutes to stretch\", or \"do a backflip\".")
         refresh()
     }
 
+    private fun line(who: String, text: String, color: String): CharSequence {
+        val b = SpannableStringBuilder(who).append(": ")
+        b.setSpan(ForegroundColorSpan(Theme.col(color)), 0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        b.setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return b.append(text).append("\n")
+    }
+
+    /** A line from you or him: kept in this panel's tab (except his "…" while he thinks), and shown if that tab is. */
     private fun add(who: String, text: String, color: String) {
-        val start = log.length
-        log.append(who).append(": ")
-        log.setSpan(ForegroundColorSpan(Theme.col(color)), start, log.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        log.setSpan(StyleSpan(android.graphics.Typeface.BOLD), start, log.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        log.append(text).append("\n")
-        refresh()
+        when {
+            who == "You" -> Chats.add(tab, "u", text)
+            who == Prefs.name && text != "…" -> Chats.add(tab, "a", text)
+        }
+        if (tab == shown) { log.append(line(who, text, color)); refresh() }
     }
 
     private fun note(text: String) {
         out?.invoke(text)
-        val start = log.length
-        log.append(text).append("\n")
-        log.setSpan(ForegroundColorSpan(Theme.col("#8f98a8")), start, log.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val l = SpannableStringBuilder(text).append("\n")
+        l.setSpan(ForegroundColorSpan(Theme.col("#8f98a8")), 0, l.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        extra.getOrPut(tab) { ArrayList() }.add(System.currentTimeMillis() to l)
+        if (tab == shown) { log.append(l); refresh() }
+    }
+
+    /** Draw the open tab again: its saved messages and extra lines, in order, and the tab strip. */
+    fun render() {
+        if (watch) return
+        val k = tab
+        shown = k
+        val lines = Chats.messages(k).map { m -> m.at to (if (m.r == "u") line("You", m.t, "#6ec6ff") else line(Prefs.name, m.t, "#7dffb0")) } +
+            (extra[k] ?: emptyList())
+        log.clear()
+        lines.sortedBy { it.first }.forEach { log.append(it.second) }
         refresh()
+        tabRow?.let { row ->
+            row.removeAllViews()
+            for ((id, name) in Chats.tabs()) row.addView(TextView(host).apply {
+                text = name; textSize = 13f; maxLines = 1; tag = "noskin"
+                setTextColor(if (id == k) Color.WHITE else Theme.muted)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                background = Ui.ripple(host, if (id == k) Theme.go else Theme.btn, if (id == k) Theme.accent else Theme.line, 14)
+                contentDescription = "$name chat" + if (id == k) ", open" else ""
+                setOnClickListener { if (id != Chats.current && !busy) Chats.current = id }
+                setOnLongClickListener { tabMenu(id, name); true }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(5) })
+        }
+    }
+
+    private fun tabMenu(id: String, name: String) {
+        val a = act ?: return
+        val fixed = id in SharedCore.FIXED_TABS
+        val items = listOf("Rename…", "Clear this chat") + if (fixed) emptyList() else listOf("Close tab")
+        AlertDialog.Builder(a).setTitle(name).setItems(items.toTypedArray<CharSequence>()) { _, i ->
+            when (i) {
+                0 -> {
+                    val box = EditText(a).apply { setText(name); setSingleLine(); setSelectAllOnFocus(true) }
+                    AlertDialog.Builder(a).setTitle("Rename chat").setView(box)
+                        .setPositiveButton("Save") { _, _ -> Chats.rename(id, box.text.toString()) }.setNegativeButton("Cancel", null).show()
+                }
+                1 -> { extra.remove(id); Chats.clear(id) }
+                2 -> { extra.remove(id); Chats.close(id) }
+            }
+        }.show()
     }
 
     fun refresh() {
@@ -190,7 +264,7 @@ class ChatPanel(private val host: Context, private val home: Boolean, private va
                 "what are my reminders · do a backflip · show off · tell Sam I'm on my way · message mom: dinner? · " +
                 "let Lotl know dinner's ready · ask Sam what's up · take a note: call the plumber · make notes on volcanoes · " +
                 "make notes on what I copied · show my notes ·say hi to Sam · find the insurance PDF and send it to me · check for updates · /clear")
-            low == "/clear" -> { Ai.history.clear(); log.clear(); return note("Memory wiped. Who are you again?") }
+            low == "/clear" -> { extra.remove(tab); Chats.clear(tab); render(); return note("This chat starts over. (What I remember about you stays: Menu → Memories.)") }
             Regex("\\b(?:what are|list|show)\\b.*\\breminders?\\b|^/reminders$").containsMatchIn(low) -> return listReminders()
             Regex("^/?(?:forget|delete|cancel)\\s+(?:reminder\\s+)?(\\d+)$").find(low) != null -> {
                 val n = Regex("(\\d+)").find(low)!!.value.toInt()
@@ -212,6 +286,7 @@ class ChatPanel(private val host: Context, private val home: Boolean, private va
     }
 
     private fun rest(text: String) {
+        Chats.command(text)?.let { return boltSays(it) }          // "remember that …", "forget …", "what do you remember"
         Routines.called(text, Routines.all(), Prefs.name)?.let { r ->
             boltSays("📋 Okay, ${r.name}.")
             return Routines.run(host, r, "")
@@ -332,20 +407,27 @@ class ChatPanel(private val host: Context, private val home: Boolean, private va
 
     private fun chat(text: String) {
         busy = true
+        val k = tab
+        val onScreen = k == shown
         add(Prefs.name, "…", "#7dffb0")
         streamStart = log.length - 2
-        Ai.chat(text, onToken = { sofar ->
-            log.replace(streamStart, log.length, sofar + "\n")
-            refresh()
+        if (onScreen) streaming++
+        var ended = false
+        fun end() { if (onScreen && !ended) { ended = true; streaming--; if (streaming == 0) render() } }
+        Ai.chat(k, onToken = { sofar ->
+            if (onScreen && !ended) { log.replace(streamStart, log.length, sofar + "\n"); refresh() }
             if (!watch) BoltService.instance?.sayStream(sofar)
         }, onDone = { full ->
             busy = false
             lastSaid = full
-            log.replace(streamStart, log.length, full + "\n"); refresh()
+            Chats.add(k, "a", full)
+            end()
             if (out != null) out.invoke(full) else BoltService.instance?.say(full, 8) ?: Voice.say(full)
+            Chats.maybeLearn(k)
         }, onError = { err ->
             busy = false
-            log.replace(streamStart, log.length, "(no answer)\n"); note(err)
+            end()
+            note(err)
             if (voice) Voice.say("I can't reach my brain right now.")
         })
     }

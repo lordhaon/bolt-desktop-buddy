@@ -203,5 +203,21 @@ b.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, QPoint(10, 10), b.
 b.cfg["quick_wheel"] = False
 b.contextMenuEvent(QContextMenuEvent(QContextMenuEvent.Mouse, QPoint(10, 10), b.mapToGlobal(QPoint(10, 10))))
 assert len(listed) == 2 and not wh.isVisible()
+# Memories: what he remembers, added here or said, forgotten here
+import sync_core as S
+S.remember(b.sync_state, "my dog is called Max", 1000)
+S.remember(b.sync_state, "Drinks tea every morning", 1001, "auto")
+w.show()
+w.open_at("memories")
+pump(0.3)
+mp = w.pages["Memories"]
+assert mp.list.count() == 2 and mp.list.item(0).text().startswith("✨"), [mp.list.item(i).text() for i in range(mp.list.count())]
+mp.add_box.setText("Plays the piano"); mp.add(); pump(0.1)
+assert mp.list.count() == 3 and "Plays the piano" in [m["t"] for m in S.memories(b.sync_state)]
+shot(w, "memories_page")
+mp.list.item(0).setSelected(True); mp.forget(); pump(0.1)
+assert [m["t"] for m in S.memories(b.sync_state)] == ["my dog is called Max", "Drinks tea every morning"]
+mp.learn.click(); pump(0.1)
+assert b.cfg["learn_on_own"] is False
 print("MENU UI OK ->", SHOTS)
 os._exit(0)

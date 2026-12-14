@@ -8,7 +8,17 @@ The shared state (plain JSON, times in epoch milliseconds):
    "prof": {"name" | "look" | "personality" | "theme": {"v": value, "u": when you changed it}},
    "note": {id: {"t": text, "c": when it was made, "u": when it was last changed}    a note (notes.py)
                 {"x": when it was deleted}},
-   "pet":  the pet game's progress (pet_core.py)}
+   "pet":  the pet game's progress (pet_core.py),
+   "chat": {id: {"n": tab name, "u": when it was named, "c": made, "k": cleared up to (0 = never),   a chat tab
+                 "m": {id: {"r": "u" you | "a" him, "t": text, "at": when}}}                        and its messages
+                {"x": when the tab was closed}},
+   "mem":  {id: {"t": a fact about you, "c": made, "u": changed, "s": "you" told him | "auto" he worked it out}
+                {"x": when he forgot it}},
+   "kv":   {"lists" | "weather": {"v": a skill's saved data, "u": when it changed}},
+   "host": {"v": the link id of the device that's the host, "u": when it was picked}}
+
+The host: the device the others sync with. Its copy wins a tie, and a device that joins takes on its bot. Any of your
+own devices can be it (the PC, if nobody picked one). Every device still answers a sync, so moving the host is safe.
 
 Merging:
   * A finished reminder always wins (ids are never reused), so deleting on one device can't be undone by another.
@@ -16,6 +26,10 @@ Merging:
   * Profile settings: the latest change wins. On a tie the home's copy does.
   * Notes: a deleted note always wins (ids are never reused); otherwise the latest change wins, on a tie the home's copy.
     Older devices don't know "note" and leave it out, which changes nothing.
+  * Chat tabs: a closed tab stays closed (ids are never reused; the fixed tabs "main" and "watch" are cleared instead).
+    The name: the latest change wins. Messages from both are kept (each has its own id), then only the newest
+    MSGS_PER_TAB; "k" (cleared up to) is the later of the two, and messages from before it go.
+  * Memories: like notes. Skill data and the host: the latest change wins.
 Every device keeps its own full copy, so it works offline and catches up later.
 """
 import hashlib
@@ -32,7 +46,13 @@ KEEP_FINISHED = 180 * 86_400_000          # remember finished reminders this lon
 JUST_DUE_BEFORE, JUST_DUE_AFTER = 120_000, 600_000
 MAX_REMINDERS = 2000
 MAX_NOTES, NOTE_LEN = 1000, 8000
+MAX_TABS, MSGS_PER_TAB, MSG_LEN, TAB_NAME = 20, 80, 2000, 30
+FIXED_TABS = {"main": "Chat", "watch": "Watch"}      # every device has these; they can be cleared but not closed
+MAX_MEMS, MEM_LEN = 300, 300
+KV_KEYS = ("lists", "weather")                       # data only: nothing in them opens or runs anything
+KV_SIZE = 200_000
 _ID = re.compile(r"[0-9a-z]{4,40}")
+_LINK_ID = re.compile(r"[0-9A-Za-z_-]{4,80}")
 _REPEAT = re.compile(r"daily|weekdays|weekly:[0-6]")
 
 
@@ -41,7 +61,7 @@ def new_id():
 
 
 def empty():
-    return {"rem": {}, "prof": {}, "note": {}, "pet": pet_core.empty()}
+    return {"rem": {}, "prof": {}, "note": {}, "pet": pet_core.empty(), "chat": {}, "mem": {}, "kv": {}, "host": {}}
 
 
 def _ms(v):
@@ -111,6 +131,76 @@ def clean(state):
         if len(out["note"]) >= 5 * MAX_NOTES:
             break
     out["pet"] = pet_core.clean(state.get("pet"))
+    out["chat"] = _clean_chat(state.get("chat"))
+    out["mem"] = _clean_mem(state.get("mem"))
+    kv = state.get("kv")
+    for key in KV_KEYS:
+        e = kv.get(key) if isinstance(kv, dict) else None
+        if isinstance(e, dict) and _ms(e.get("u")) is not None and isinstance(e.get("v"), (dict, list)):
+            try:
+                if len(json.dumps(e["v"])) <= KV_SIZE:
+                    out["kv"][key] = {"v": e["v"], "u": _ms(e["u"])}
+            except (TypeError, ValueError):
+                pass
+    h = state.get("host")
+    if isinstance(h, dict) and isinstance(h.get("v"), str) and _LINK_ID.fullmatch(h["v"]) and _ms(h.get("u")) is not None:
+        out["host"] = {"v": h["v"], "u": _ms(h["u"])}
+    return out
+
+
+def _clean_chat(chat):
+    out = {}
+    for k, e in (list(chat.items()) if isinstance(chat, dict) else []):
+        if not (isinstance(k, str) and _ID.fullmatch(k) and isinstance(e, dict)):
+            continue
+        if "x" in e:
+            x = _ms(e["x"])
+            if x is not None and k not in FIXED_TABS:
+                out[k] = {"x": x}
+            continue
+        n = e.get("n")
+        u, c, kk = _ms(e.get("u")), _ms(e.get("c")), _ms(e.get("k") or 0)
+        if not isinstance(n, str) or u is None or c is None or kk is None:
+            continue
+        msgs = {}
+        m = e.get("m")
+        for mid, x in (list(m.items()) if isinstance(m, dict) else []):
+            if not (isinstance(mid, str) and _ID.fullmatch(mid) and isinstance(x, dict)):
+                continue
+            at, t = _ms(x.get("at")), x.get("t")
+            if at is None or x.get("r") not in ("u", "a") or not isinstance(t, str) or not t.strip() or at <= kk:
+                continue
+            msgs[mid] = {"r": x["r"], "t": t[:MSG_LEN], "at": at}
+        out[k] = {"n": " ".join(n.split())[:TAB_NAME] or FIXED_TABS.get(k, "Chat"), "u": u, "c": c, "k": kk,
+                  "m": _newest(msgs)}
+        if len(out) >= 5 * MAX_TABS:
+            break
+    return out
+
+
+def _newest(msgs):
+    """Only the newest MSGS_PER_TAB messages."""
+    if len(msgs) <= MSGS_PER_TAB:
+        return msgs
+    keep = sorted(msgs, key=lambda i: (msgs[i]["at"], i))[-MSGS_PER_TAB:]
+    return {i: msgs[i] for i in keep}
+
+
+def _clean_mem(mem):
+    out = {}
+    for k, e in (list(mem.items()) if isinstance(mem, dict) else []):
+        if not (isinstance(k, str) and _ID.fullmatch(k) and isinstance(e, dict)):
+            continue
+        if "x" in e:
+            x = _ms(e["x"])
+            if x is not None:
+                out[k] = {"x": x}
+            continue
+        t, c, u = e.get("t"), _ms(e.get("c")), _ms(e.get("u"))
+        if isinstance(t, str) and t.strip() and c is not None and u is not None:
+            out[k] = {"t": " ".join(t.split())[:MEM_LEN], "c": c, "u": u, "s": "auto" if e.get("s") == "auto" else "you"}
+        if len(out) >= 5 * MAX_MEMS:
+            break
     return out
 
 
@@ -179,7 +269,9 @@ def stamp_profile(state, values, now, first=0, norm_look=None):
 def merge(mine, theirs, now, theirs_win=False):
     """Returns (merged state, reminders that just went off on the other device and should show here too)."""
     out = {"rem": dict(mine["rem"]), "prof": dict(mine["prof"]), "note": dict(mine.get("note", {})),
-           "pet": pet_core.merge(mine["pet"], theirs["pet"], theirs_win)}
+           "pet": pet_core.merge(mine["pet"], theirs["pet"], theirs_win),
+           "chat": merge_chat(mine.get("chat", {}), theirs.get("chat", {}), theirs_win),
+           "mem": dict(mine.get("mem", {})), "kv": dict(mine.get("kv", {})), "host": dict(mine.get("host", {}))}
     show = []
     for k, t in theirs["rem"].items():
         m = out["rem"].get(k)
@@ -211,7 +303,184 @@ def merge(mine, theirs, now, theirs_win=False):
                 out["note"][k] = {"x": max(m["x"], t["x"])}
         elif "x" in t or t["u"] > m["u"] or (theirs_win and t["u"] == m["u"]):
             out["note"][k] = t
+    for k, t in theirs.get("mem", {}).items():
+        m = out["mem"].get(k)
+        if m is None:
+            if "x" not in t or t["x"] >= now - KEEP_FINISHED:
+                out["mem"][k] = t
+        elif "x" in m:
+            if "x" in t:
+                out["mem"][k] = {"x": max(m["x"], t["x"])}
+        elif "x" in t or t["u"] > m["u"] or (theirs_win and t["u"] == m["u"]):
+            out["mem"][k] = t
+    for k, t in theirs.get("kv", {}).items():
+        m = out["kv"].get(k)
+        if m is None or t["u"] > m["u"] or (theirs_win and t["u"] == m["u"]):
+            out["kv"][k] = t
+    t, m = theirs.get("host") or {}, out["host"]
+    if t and (not m or t["u"] > m["u"] or (theirs_win and t["u"] == m["u"])):
+        out["host"] = t
     return out, show
+
+
+def merge_chat(mine, theirs, theirs_win=False):
+    out = dict(mine)
+    for k, t in theirs.items():
+        m = out.get(k)
+        if m is None:
+            out[k] = t
+        elif "x" in m or "x" in t:
+            if k not in FIXED_TABS:
+                out[k] = {"x": max(m.get("x", 0), t.get("x", 0))}
+        else:
+            name = t if (t["u"] > m["u"] or (theirs_win and t["u"] == m["u"])) else m
+            kk = max(m["k"], t["k"])
+            msgs = {i: x for i, x in {**m["m"], **t["m"]}.items() if x["at"] > kk}
+            out[k] = {"n": name["n"], "u": name["u"], "c": min(m["c"], t["c"]), "k": kk, "m": _newest(msgs)}
+    return out
+
+
+# ---------------------------------------------------------------- chat tabs (this device's view of "chat")
+def tabs(state):
+    """The open tabs, oldest first, with the fixed ones always there: [(id, name)]."""
+    chat = state.setdefault("chat", {})
+    for k, name in FIXED_TABS.items():
+        if k not in chat or "x" in chat[k]:
+            chat[k] = {"n": name, "u": 0, "c": 0, "k": 0, "m": {}}
+    live = [(e["c"], k) for k, e in chat.items() if "x" not in e]
+    order = sorted(live, key=lambda ck: (ck[1] != "main", ck[1] != "watch", ck[0], ck[1]))
+    return [(k, chat[k]["n"]) for _, k in order]
+
+
+def new_tab(state, name, now):
+    tabs(state)
+    if sum(1 for e in state["chat"].values() if "x" not in e) >= MAX_TABS:
+        return None
+    k = new_id()
+    state["chat"][k] = {"n": " ".join(str(name).split())[:TAB_NAME] or "Chat", "u": now, "c": now, "k": 0, "m": {}}
+    return k
+
+
+def rename_tab(state, k, name, now):
+    e = state.get("chat", {}).get(k)
+    name = " ".join(str(name).split())[:TAB_NAME]
+    if e and "x" not in e and name and name != e["n"]:
+        e.update(n=name, u=max(now, e["u"] + 1))
+
+
+def close_tab(state, k, now):
+    """Closing a fixed tab just clears it."""
+    e = state.get("chat", {}).get(k)
+    if not e or "x" in e:
+        return
+    if k in FIXED_TABS:
+        clear_tab(state, k, now)
+    else:
+        state["chat"][k] = {"x": now}
+
+
+def clear_tab(state, k, now):
+    e = state.get("chat", {}).get(k)
+    if e and "x" not in e:
+        e["k"] = max(now, max((x["at"] for x in e["m"].values()), default=0))
+        e["m"] = {}
+
+
+def add_msg(state, k, role, text, now):
+    """Keep a message in a tab. Returns its id, or None (no such tab, or nothing to keep)."""
+    tabs(state)
+    e = state["chat"].get(k)
+    text = str(text or "").strip()[:MSG_LEN]
+    if not e or "x" in e or role not in ("u", "a") or not text:
+        return None
+    at = max(now, e["k"] + 1, max((x["at"] for x in e["m"].values()), default=0) + 1)   # always after what's there
+    mid = new_id()
+    e["m"][mid] = {"r": role, "t": text, "at": at}
+    e["m"] = _newest(e["m"])
+    return mid
+
+
+def messages(state, k):
+    """A tab's messages, oldest first: [{"r", "t", "at"}]."""
+    e = state.get("chat", {}).get(k)
+    if not e or "x" in e:
+        return []
+    return [e["m"][i] for i in sorted(e["m"], key=lambda i: (e["m"][i]["at"], i))]
+
+
+def drop_old_tabs(state, now):
+    for k in [k for k, e in state.get("chat", {}).items() if "x" in e and e["x"] < now - KEEP_FINISHED]:
+        del state["chat"][k]
+
+
+# ---------------------------------------------------------------- memories
+def memories(state):
+    """What he remembers, oldest first: [{"id", "t", "s"}]."""
+    mem = state.get("mem", {})
+    return [{"id": k, "t": mem[k]["t"], "s": mem[k]["s"]}
+            for k in sorted((k for k, e in mem.items() if "x" not in e), key=lambda k: (mem[k]["c"], k))]
+
+
+def _words(s):
+    return set(re.findall(r"[a-z0-9]+", s.lower().replace("'s", ""))) - {"the", "a", "an", "is", "are", "my", "i", "user", "users"}
+
+
+def remember(state, text, now, source="you"):
+    """Keep a fact. Returns its id, or None (empty, already known, or too many)."""
+    text = " ".join(str(text or "").split()).strip(" .")[:MEM_LEN]
+    if not text or not _words(text):
+        return None
+    mem = state.setdefault("mem", {})
+    if any(_words(m["t"]) == _words(text) for m in memories(state)):
+        return None
+    if len(memories(state)) >= MAX_MEMS:
+        oldest_auto = next((m["id"] for m in memories(state) if m["s"] == "auto"), None)
+        if oldest_auto is None:
+            return None
+        mem[oldest_auto] = {"x": now}
+    k = new_id()
+    mem[k] = {"t": text, "c": now, "u": now, "s": "auto" if source == "auto" else "you"}
+    return k
+
+
+def forget(state, k, now):
+    mem = state.get("mem", {})
+    if k in mem and "x" not in mem[k]:
+        mem[k] = {"x": now}
+        return True
+    return False
+
+
+def find_memories(state, about):
+    """Memories that mention all the words of `about`."""
+    words = [w for w in re.findall(r"[a-z0-9']+", str(about).lower()) if w not in ("my", "the", "a", "about", "that", "i")]
+    return [m for m in memories(state) if words and all(w in m["t"].lower() for w in words)]
+
+
+# ---------------------------------------------------------------- skill data and the host
+def stamp_kv(state, key, value, now):
+    """This device's copy of a skill's data. Stamped only when it changed."""
+    if key not in KV_KEYS or not isinstance(value, (dict, list)):
+        return
+    kv = state.setdefault("kv", {})
+    old = kv.get(key)
+    if old is None or old["v"] != value:
+        kv[key] = {"v": value, "u": now if old is None else max(now, old["u"] + 1)}
+
+
+def kv(state, key):
+    e = state.get("kv", {}).get(key)
+    return e["v"] if e else None
+
+
+def host(state, default=""):
+    return (state.get("host") or {}).get("v") or default
+
+
+def set_host(state, link_id, now):
+    old = state.get("host") or {}
+    if old.get("v") != link_id:
+        state["host"] = {"v": link_id, "u": max(now, old.get("u", 0) + 1)}
 
 
 def drop_doubles(state, now):
@@ -259,6 +528,7 @@ def answer(state, request, now):
     if request.get("state") is not None:
         state, show = merge(state, clean(request["state"]), now)
         drop_doubles(state, now)
+        drop_old_tabs(state, now)
     r = rev(state)
     reply = {"ok": True, "rev": r}
     if request.get("rev") != r:
