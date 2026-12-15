@@ -54,6 +54,7 @@ import botlink
 from delivery import SEND_TO, DeliveryMixin
 from sharing import SharingMixin
 from chats import ChatsMixin
+from todos import TodosMixin
 import notes as notelib
 import sync_core
 import feelings
@@ -1258,7 +1259,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1349,6 +1350,8 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, AskingMixin, C
         self.listener.heard.connect(lambda _: self._mic(""))
         self.listener.woke.connect(self.on_wake)
         self.listener.level.connect(lambda v: setattr(self, "mic_level", v))
+        self.listener.using.connect(lambda name: self.say(f"🎙️ Listening on {name} now.", 4, voice=False))
+        self.listener.trouble.connect(self.on_mic_trouble)
         self.listener.thinking.connect(self.on_listen_thinking)
         self.listener.heard.connect(self._heard)
         self.follow_n, self.last_spoken = 0, ""
@@ -1421,6 +1424,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, AskingMixin, C
                           draw=lambda p, s, pose, look: draw_robot(p, s, pose, look),
                           art_info=lambda look: (ANIMAL_NAMES.get(look.get("animal"), ""), is_robot(look)))
         self.init_chats()
+        self.init_todos(skillslib.DATA_DIR)
         self.init_pet()
         self.init_focus(REMINDERS_PATH.with_name("focus.json"))
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
@@ -2692,9 +2696,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, AskingMixin, C
             self.customizer.test_voice.connect(self.test_voice_settings)
         else:
             self.customizer.load(self.cfg)
-        self.customizer.show()
-        self.customizer.raise_()
-        self.customizer.activateWindow()
+        themes.bring_to_front(self.customizer)
 
     def test_voice_settings(self, vals):
         trial = {**self.cfg, **vals, "voice_on": True, "muted": False}
@@ -2912,7 +2914,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, AskingMixin, C
         if not (skip_ha or skip_skills) and self.skill_mgr.try_handle(text, voice, first=True):
             return                                         # your own routines and shortcuts come before anything else
         if not (skip_ha or skip_skills):
-            said = self.memory_command(text)               # "remember that …", "forget …" (chats.py)
+            said = self.memory_command(text) or self.todo_command(text)    # memories (chats.py), to-dos (todos.py)
             if said:
                 return self.say_logged(said, 8)
         if OPEN_MENU.match(text.strip()):
@@ -2990,6 +2992,14 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, AskingMixin, C
         if err:
             self.say(f"My ears aren't working: {err}", 8, voice=False)
 
+    def on_mic_trouble(self, what):
+        """The mic sends pure silence: Windows is blocking it, or it's muted."""
+        msg = (f"🎙️ I can't hear anything at all from \"{self.listener.device or 'your mic'}\". It may be muted, or Windows may "
+               "be blocking it: Windows Settings → Privacy & security → Microphone → turn on \"Let desktop apps access your "
+               "microphone\". Or pick another mic in Menu → Settings.")
+        self.chat.note(msg)
+        self.say(msg, 14, voice=False)
+
     def set_listen(self, on):
         self.cfg["listen"] = bool(on)
         save_config(self.cfg)
@@ -3002,10 +3012,11 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, AskingMixin, C
             self.say("Ears off.", 3, voice=False)
 
     def restart_listener(self):
-        self.listener.stop()
-        self.listener.mic = self.cfg.get("mic_device", "")
+        """Use the mic in the settings now (opened by the running listener, so there's no gap where he's deaf)."""
         if self.cfg.get("listen", True):
-            QTimer.singleShot(600, self.listener.start)
+            self.listener.reopen(self.cfg.get("mic_device", ""))
+        else:
+            self.listener.mic = self.cfg.get("mic_device", "")
 
     def listen_now(self):
         if not (self.listener.thread and self.listener.thread.is_alive()):
@@ -3396,21 +3407,17 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, AskingMixin, C
     def share_to_phone(self):
         self._share_dlg = ShareSetupDialog(self.cfg, list(self.reminders))
         themes.track(self._share_dlg)
-        self._share_dlg.show()
-        self._share_dlg.raise_()
-        self._share_dlg.activateWindow()
+        themes.bring_to_front(self._share_dlg)
 
     def open_connections(self):
         if self.connections_win and self.connections_win.isVisible():
-            return self.connections_win.raise_()
+            return themes.bring_to_front(self.connections_win)
         from skills import SkillContext
         self.connections_win = ConnectionsWindow(self.cfg, plugins=[(s, SkillContext(self.skill_mgr, s, auto=True)) for s in self.skill_mgr.skills
                                                                     if s.settings and self.skill_mgr.enabled(s)])
         themes.track(self.connections_win)
         self.connections_win.saved.connect(self.save_connections)
-        self.connections_win.show()
-        self.connections_win.raise_()
-        self.connections_win.activateWindow()
+        themes.bring_to_front(self.connections_win)
 
     def save_connections(self, vals):
         self.cfg.update(vals)

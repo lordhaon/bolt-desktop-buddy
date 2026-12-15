@@ -14,6 +14,9 @@ The shared state (plain JSON, times in epoch milliseconds):
                 {"x": when the tab was closed}},
    "mem":  {id: {"t": a fact about you, "c": made, "u": changed, "s": "you" told him | "auto" he worked it out}
                 {"x": when he forgot it}},
+   "todo": {id: {"t": a to-do, "z": "quick" | "normal" | "big" | "huge", "c": made, "u": changed,
+                 "d": when it was ticked off (0 = not yet), "p": 1 once its XP was paid}
+                {"x": when it was removed}},
    "kv":   {"lists" | "weather": {"v": a skill's saved data, "u": when it changed}},
    "host": {"v": the link id of the device that's the host, "u": when it was picked}}
 
@@ -29,6 +32,7 @@ Merging:
   * Chat tabs: a closed tab stays closed (ids are never reused; the fixed tabs "main" and "watch" are cleared instead).
     The name: the latest change wins. Messages from both are kept (each has its own id), then only the newest
     MSGS_PER_TAB; "k" (cleared up to) is the later of the two, and messages from before it go.
+  * Memories and to-dos: like notes. A to-do's "p" (XP paid) is kept from either copy, so it never pays twice.
   * Memories: like notes. Skill data and the host: the latest change wins.
 Every device keeps its own full copy, so it works offline and catches up later.
 """
@@ -49,6 +53,11 @@ MAX_NOTES, NOTE_LEN = 1000, 8000
 MAX_TABS, MSGS_PER_TAB, MSG_LEN, TAB_NAME = 20, 80, 2000, 30
 FIXED_TABS = {"main": "Chat", "watch": "Watch"}      # every device has these; they can be cleared but not closed
 MAX_MEMS, MEM_LEN = 300, 300
+MAX_TODOS, TODO_LEN = 300, 200
+SIZES = {"quick": 10, "normal": 20, "big": 35, "huge": 70}     # XP for ticking off a to-do of that size
+SIZE_ICONS = {"quick": "⚡", "normal": "🔧", "big": "💪", "huge": "🏔️"}
+TODO_MIN_AGE = 120_000                    # a to-do pays only if it was on the list this long (for doing, not typing)
+DONE_SHOWN = 3 * 86_400_000               # ticked-off to-dos stay on the list (crossed out) this long
 KV_KEYS = ("lists", "weather")                       # data only: nothing in them opens or runs anything
 KV_SIZE = 200_000
 _ID = re.compile(r"[0-9a-z]{4,40}")
@@ -61,7 +70,7 @@ def new_id():
 
 
 def empty():
-    return {"rem": {}, "prof": {}, "note": {}, "pet": pet_core.empty(), "chat": {}, "mem": {}, "kv": {}, "host": {}}
+    return {"rem": {}, "prof": {}, "note": {}, "pet": pet_core.empty(), "chat": {}, "mem": {}, "todo": {}, "kv": {}, "host": {}}
 
 
 def _ms(v):
@@ -133,6 +142,7 @@ def clean(state):
     out["pet"] = pet_core.clean(state.get("pet"))
     out["chat"] = _clean_chat(state.get("chat"))
     out["mem"] = _clean_mem(state.get("mem"))
+    out["todo"] = _clean_todo(state.get("todo"))
     kv = state.get("kv")
     for key in KV_KEYS:
         e = kv.get(key) if isinstance(kv, dict) else None
@@ -204,6 +214,25 @@ def _clean_mem(mem):
     return out
 
 
+def _clean_todo(todo):
+    out = {}
+    for k, e in (list(todo.items()) if isinstance(todo, dict) else []):
+        if not (isinstance(k, str) and _ID.fullmatch(k) and isinstance(e, dict)):
+            continue
+        if "x" in e:
+            x = _ms(e["x"])
+            if x is not None:
+                out[k] = {"x": x}
+            continue
+        t, c, u, d = e.get("t"), _ms(e.get("c")), _ms(e.get("u")), _ms(e.get("d") or 0)
+        if isinstance(t, str) and t.strip() and c is not None and u is not None and d is not None:
+            out[k] = {"t": " ".join(t.split())[:TODO_LEN], "z": e.get("z") if e.get("z") in SIZES else "normal",
+                      "c": c, "u": u, "d": d, "p": 1 if e.get("p") == 1 else 0}
+        if len(out) >= 5 * MAX_TODOS:
+            break
+    return out
+
+
 def stamp_reminders(state, reminders, now):
     """Record this device's reminder list ({"id", "due" in seconds, "text", "repeat"}) in the state.
     Reminders without an id get one. Ones that are gone are marked finished (went off, if they were due)."""
@@ -271,7 +300,7 @@ def merge(mine, theirs, now, theirs_win=False):
     out = {"rem": dict(mine["rem"]), "prof": dict(mine["prof"]), "note": dict(mine.get("note", {})),
            "pet": pet_core.merge(mine["pet"], theirs["pet"], theirs_win),
            "chat": merge_chat(mine.get("chat", {}), theirs.get("chat", {}), theirs_win),
-           "mem": dict(mine.get("mem", {})), "kv": dict(mine.get("kv", {})), "host": dict(mine.get("host", {}))}
+           "mem": dict(mine.get("mem", {})), "todo": dict(mine.get("todo", {})), "kv": dict(mine.get("kv", {})), "host": dict(mine.get("host", {}))}
     show = []
     for k, t in theirs["rem"].items():
         m = out["rem"].get(k)
@@ -313,6 +342,19 @@ def merge(mine, theirs, now, theirs_win=False):
                 out["mem"][k] = {"x": max(m["x"], t["x"])}
         elif "x" in t or t["u"] > m["u"] or (theirs_win and t["u"] == m["u"]):
             out["mem"][k] = t
+    for k, t in theirs.get("todo", {}).items():
+        m = out["todo"].get(k)
+        if m is None:
+            if "x" not in t or t["x"] >= now - KEEP_FINISHED:
+                out["todo"][k] = t
+        elif "x" in m:
+            if "x" in t:
+                out["todo"][k] = {"x": max(m["x"], t["x"])}
+        elif "x" in t:
+            out["todo"][k] = t
+        else:
+            pick = t if t["u"] > m["u"] or (theirs_win and t["u"] == m["u"]) else m
+            out["todo"][k] = {**pick, "p": max(m["p"], t["p"])}
     for k, t in theirs.get("kv", {}).items():
         m = out["kv"].get(k)
         if m is None or t["u"] > m["u"] or (theirs_win and t["u"] == m["u"]):
@@ -409,8 +451,16 @@ def messages(state, k):
 
 
 def drop_old_tabs(state, now):
+    """Closed tabs, and to-dos removed long ago, can go; to-dos ticked off a while ago are removed."""
     for k in [k for k, e in state.get("chat", {}).items() if "x" in e and e["x"] < now - KEEP_FINISHED]:
         del state["chat"][k]
+    todo = state.get("todo", {})
+    for k, e in list(todo.items()):
+        if "x" in e:
+            if e["x"] < now - KEEP_FINISHED:
+                del todo[k]
+        elif e["d"] and e["d"] < now - DONE_SHOWN:
+            todo[k] = {"x": now}
 
 
 # ---------------------------------------------------------------- memories
@@ -455,6 +505,80 @@ def find_memories(state, about):
     """Memories that mention all the words of `about`."""
     words = [w for w in re.findall(r"[a-z0-9']+", str(about).lower()) if w not in ("my", "the", "a", "about", "that", "i")]
     return [m for m in memories(state) if words and all(w in m["t"].lower() for w in words)]
+
+
+# ---------------------------------------------------------------- to-dos
+def todos(state):
+    """The list: open ones oldest first, then the ticked-off ones, newest first. [{"id", "t", "z", "d", "p"}]"""
+    todo = state.get("todo", {})
+    live = [(k, e) for k, e in todo.items() if "x" not in e]
+    open_ = sorted((x for x in live if not x[1]["d"]), key=lambda x: (x[1]["c"], x[0]))
+    done = sorted((x for x in live if x[1]["d"]), key=lambda x: (-x[1]["d"], x[0]))
+    return [{"id": k, "t": e["t"], "z": e["z"], "d": e["d"], "p": e["p"]} for k, e in open_ + done]
+
+
+def add_todo(state, text, now, size="normal"):
+    """Returns its id, or None (empty, already on the list, or too many)."""
+    text = " ".join(str(text or "").split()).strip(" .")[:TODO_LEN]
+    if not text or not _words(text):
+        return None
+    if any(not t["d"] and _words(t["t"]) == _words(text) for t in todos(state)):
+        return None
+    if sum(1 for t in todos(state) if not t["d"]) >= MAX_TODOS:
+        return None
+    k = new_id()
+    state.setdefault("todo", {})[k] = {"t": text, "z": size if size in SIZES else "normal", "c": now, "u": now, "d": 0, "p": 0}
+    return k
+
+
+def _todo_edit(state, k, now, **change):
+    e = state.get("todo", {}).get(k)
+    if not e or "x" in e:
+        return None
+    e.update(change, u=max(now, e["u"] + 1))
+    return e
+
+
+def tick_todo(state, k, now):
+    """Tick it off. Returns the XP it earns: 0 if it's already done, already paid, or was only just added."""
+    e = state.get("todo", {}).get(k)
+    if not e or "x" in e or e["d"]:
+        return 0
+    pays = not e["p"] and now - e["c"] >= TODO_MIN_AGE
+    _todo_edit(state, k, now, d=now, p=1 if pays else e["p"])
+    return SIZES[e["z"]] if pays else 0
+
+
+def untick_todo(state, k, now):
+    """Back on the list. Its XP stays paid (so ticking it again pays nothing)."""
+    return _todo_edit(state, k, now, d=0) is not None
+
+
+def size_todo(state, k, size, now):
+    if size in SIZES:
+        e = state.get("todo", {}).get(k)
+        if e and "x" not in e and not e["d"] and e["z"] != size:
+            _todo_edit(state, k, now, z=size)
+
+
+def remove_todo(state, k, now):
+    todo = state.get("todo", {})
+    if k in todo and "x" not in todo[k]:
+        todo[k] = {"x": now}
+        return True
+    return False
+
+
+def find_todos(state, about, done=False):
+    """Open (or, with done, ticked-off) to-dos that mention all the words of `about`."""
+    words = [w for w in re.findall(r"[a-z0-9']+", str(about).lower()) if w not in ("my", "the", "a", "an", "to", "off", "that", "i")]
+    return [t for t in todos(state) if bool(t["d"]) == done and words and all(w in t["t"].lower() for w in words)]
+
+
+def done_since(state, since):
+    """(how many to-dos were ticked off since then, the XP they paid)."""
+    got = [t for t in todos(state) if t["d"] >= since and t["d"]]
+    return len(got), sum(SIZES[t["z"]] for t in got if t["p"])
 
 
 # ---------------------------------------------------------------- skill data and the host

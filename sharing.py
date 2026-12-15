@@ -174,7 +174,7 @@ class SharingMixin:
             from skills import DATA_DIR
             p = DATA_DIR / "lists.json"
             if p.exists():
-                lists = json.loads(p.read_text(encoding="utf-8"))
+                lists = json.loads(p.read_text(encoding="utf-8")).get("lists")    # lists.json is {"lists": {name: [items]}}
                 if isinstance(lists, dict):
                     out["lists"] = lists
         except (OSError, ValueError):
@@ -192,8 +192,14 @@ class SharingMixin:
                 from skills import DATA_DIR
                 p = DATA_DIR / "lists.json"
                 clean = {str(k)[:60]: [str(i)[:200] for i in v][:500] for k, v in list(lists.items())[:100] if isinstance(v, list)}
+                try:
+                    data = json.loads(p.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    data = {}
+                data = data if isinstance(data, dict) else {}
+                data["lists"] = clean
                 tmp = p.with_suffix(".tmp")
-                tmp.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
+                tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
                 os.replace(tmp, p)
             except OSError as e:
                 print("couldn't save the shared lists:", e)
@@ -278,9 +284,10 @@ class SharingMixin:
         self._apply_kv()
         if hasattr(self, "chats_changed"):
             self.chats_changed()
-        page = getattr(self, "_memories_page", None)
-        if page is not None:
-            page()
+        for name in ("_memories_page", "_todos_page"):
+            page = getattr(self, name, None)
+            if page is not None:
+                page()
         if notelib.PATH is not None:
             shared = sync_core.to_notes(self.sync_state)
             key = lambda ns: sorted((n["id"], n["text"], n["u"]) for n in ns)      # noqa: E731

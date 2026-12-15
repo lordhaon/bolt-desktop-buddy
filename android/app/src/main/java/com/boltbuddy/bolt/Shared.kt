@@ -234,4 +234,116 @@ object SharedCore {
         val w = Regex("[a-z0-9']+").findAll(about.lowercase()).map { it.value }.filter { it !in setOf("my", "the", "a", "about", "that", "i") }.toList()
         return if (w.isEmpty()) emptyList() else memories(mem).filter { m -> w.all { it in m.t.lowercase() } }
     }
+
+    // ------------------------------------------------------------ to-dos (they earn XP by size: Todos.kt)
+    val SIZES = linkedMapOf("quick" to 10, "normal" to 20, "big" to 35, "huge" to 70)
+    val SIZE_ICONS = mapOf("quick" to "⚡", "normal" to "🔧", "big" to "💪", "huge" to "🏔️")
+    const val MAX_TODOS = 300
+    const val TODO_LEN = 200
+    const val TODO_MIN_AGE = 120_000L                 // pays only if it was on the list this long (for doing, not typing)
+    const val DONE_SHOWN = 3L * 86_400_000            // ticked-off ones stay on the list this long
+
+    /** A to-do: d = when it was ticked off (0 = not yet), p = 1 once its XP was paid; or removed at x. */
+    data class Todo(val t: String = "", val z: String = "normal", val c: Long = 0, val u: Long = 0, val d: Long = 0, val p: Int = 0,
+                    val x: Long = -1) {
+        val live get() = x < 0
+    }
+    data class TodoItem(val id: String, val t: String, val z: String, val d: Long, val p: Int)
+
+    fun parseTodo(o: JSONObject?): Map<String, Todo> {
+        val out = LinkedHashMap<String, Todo>()
+        if (o == null) return out
+        for (k in o.keys()) {
+            val e = o.optJSONObject(k) ?: continue
+            if (!ID.matches(k)) continue
+            if (e.has("x")) {
+                val x = e.optLong("x", -1)
+                if (okMs(x)) out[k] = Todo(x = x)
+                continue
+            }
+            val t = e.opt("t") as? String ?: continue
+            val c = e.optLong("c", -1); val u = e.optLong("u", -1); val d = e.optLong("d", 0)
+            val z = e.optString("z").takeIf { it in SIZES } ?: "normal"
+            if (t.isNotBlank() && okMs(c) && okMs(u) && okMs(d)) out[k] = Todo(squash(t).take(TODO_LEN), z, c, u, d, if (e.optInt("p") == 1) 1 else 0)
+            if (out.size >= 5 * MAX_TODOS) break
+        }
+        return out
+    }
+
+    fun todoJson(todo: Map<String, Todo>) = JSONObject().apply {
+        todo.forEach { (k, e) ->
+            put(k, if (!e.live) JSONObject().put("x", e.x)
+                   else JSONObject().put("t", e.t).put("z", e.z).put("c", e.c).put("u", e.u).put("d", e.d).put("p", e.p))
+        }
+    }
+
+    /** Like memories, but a to-do's "p" (XP paid) is kept from either copy, so it never pays twice. */
+    fun mergeTodo(mine: Map<String, Todo>, theirs: Map<String, Todo>, now: Long, theirsWin: Boolean): Map<String, Todo> {
+        val out = LinkedHashMap(mine)
+        for ((k, t) in theirs) {
+            val m = out[k]
+            if (m == null) { if (t.live || t.x >= now - KEEP_FINISHED) out[k] = t }
+            else if (!m.live) { if (!t.live) out[k] = Todo(x = maxOf(m.x, t.x)) }
+            else if (!t.live) out[k] = t
+            else out[k] = (if (t.u > m.u || (theirsWin && t.u == m.u)) t else m).copy(p = maxOf(m.p, t.p))
+        }
+        return out
+    }
+
+    /** Ticked off a while ago: removed. Removed long ago: gone. */
+    fun dropOldTodos(todo: Map<String, Todo>, now: Long): Map<String, Todo> = LinkedHashMap<String, Todo>().also { out ->
+        for ((k, e) in todo) when {
+            !e.live -> if (e.x >= now - KEEP_FINISHED) out[k] = e
+            e.d > 0 && e.d < now - DONE_SHOWN -> out[k] = Todo(x = now)
+            else -> out[k] = e
+        }
+    }
+
+    /** Open ones oldest first, then the ticked-off ones newest first. */
+    fun todos(todo: Map<String, Todo>): List<TodoItem> {
+        val live = todo.entries.filter { it.value.live }
+        val open = live.filter { it.value.d == 0L }.sortedWith(compareBy({ it.value.c }, { it.key }))
+        val done = live.filter { it.value.d > 0 }.sortedWith(compareBy({ -it.value.d }, { it.key }))
+        return (open + done).map { TodoItem(it.key, it.value.t, it.value.z, it.value.d, it.value.p) }
+    }
+
+    /** (the new to-dos, its id), or null (empty, already on the list, or too many). */
+    fun addTodo(todo: Map<String, Todo>, text: String, now: Long, size: String = "normal"): Pair<Map<String, Todo>, String>? {
+        val t = squash(text).trim(' ', '.').take(TODO_LEN)
+        if (t.isEmpty() || words(t).isEmpty()) return null
+        val all = todos(todo)
+        if (all.any { it.d == 0L && words(it.t) == words(t) } || all.count { it.d == 0L } >= MAX_TODOS) return null
+        val k = SyncCore.newId()
+        return (todo + (k to Todo(t, if (size in SIZES) size else "normal", now, now, 0, 0))) to k
+    }
+
+    private fun edit(todo: Map<String, Todo>, k: String, now: Long, f: (Todo) -> Todo): Map<String, Todo> {
+        val e = todo[k]?.takeIf { it.live } ?: return todo
+        return todo + (k to f(e).copy(u = maxOf(now, e.u + 1)))
+    }
+
+    /** Tick it off: (the new to-dos, the XP it earns). 0 if it's already done, already paid, or was only just added. */
+    fun tickTodo(todo: Map<String, Todo>, k: String, now: Long): Pair<Map<String, Todo>, Int> {
+        val e = todo[k]?.takeIf { it.live && it.d == 0L } ?: return todo to 0
+        val pays = e.p == 0 && now - e.c >= TODO_MIN_AGE
+        return edit(todo, k, now) { it.copy(d = now, p = if (pays) 1 else it.p) } to (if (pays) SIZES[e.z]!! else 0)
+    }
+
+    fun untickTodo(todo: Map<String, Todo>, k: String, now: Long) = edit(todo, k, now) { it.copy(d = 0) }
+    fun sizeTodo(todo: Map<String, Todo>, k: String, size: String, now: Long) =
+        if (size in SIZES && todo[k]?.let { it.live && it.d == 0L && it.z != size } == true) edit(todo, k, now) { it.copy(z = size) } else todo
+    fun removeTodo(todo: Map<String, Todo>, k: String, now: Long) = if (todo[k]?.live == true) todo + (k to Todo(x = now)) else todo
+
+    /** Open (or, with done, ticked-off) to-dos that mention all the words of `about`. */
+    fun findTodos(todo: Map<String, Todo>, about: String, done: Boolean = false): List<TodoItem> {
+        val w = Regex("[a-z0-9']+").findAll(about.lowercase()).map { it.value }
+            .filter { it !in setOf("my", "the", "a", "an", "to", "off", "that", "i") }.toList()
+        return if (w.isEmpty()) emptyList() else todos(todo).filter { t -> (t.d > 0) == done && w.all { it in t.t.lowercase() } }
+    }
+
+    /** (how many were ticked off since then, the XP they paid). */
+    fun doneSince(todo: Map<String, Todo>, since: Long): Pair<Int, Int> {
+        val got = todos(todo).filter { it.d > 0 && it.d >= since }
+        return got.size to got.filter { it.p == 1 }.sumOf { SIZES[it.z]!! }
+    }
 }

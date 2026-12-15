@@ -94,4 +94,46 @@ class SharedTest {
         assertFalse("nothing changed: no state sent back", again.has("state"))
         assertEquals(SyncCore.parse(reply.getJSONObject("state")), s)
     }
+
+    @Test fun todosPayOnceBySize() {
+        val (t0, k) = SharedCore.addTodo(emptyMap(), "  Edit   the video. ", 1000, "big")!!
+        assertEquals("Edit the video", SharedCore.todos(t0).single().t)
+        assertNull(SharedCore.addTodo(t0, "edit the VIDEO", 1001))
+        assertEquals(0, SharedCore.tickTodo(t0, k, 1000 + SharedCore.TODO_MIN_AGE - 1).second)
+        val (t1, xp) = SharedCore.tickTodo(t0, k, 1000 + SharedCore.TODO_MIN_AGE)
+        assertEquals(35, xp)
+        val t2 = SharedCore.untickTodo(t1, k, 1_000_000)
+        assertEquals(0, SharedCore.tickTodo(t2, k, 1_000_001).second)
+        // a later change from a device that never paid keeps the paid mark
+        val other = SharedCore.sizeTodo(rt(SyncCore.State(todo = t0)).todo, k, "huge", 5_000_000)
+        val (m, _) = SyncCore.merge(SyncCore.State(todo = t2), rt(SyncCore.State(todo = other)), 6_000_000, false)
+        assertEquals("huge", m.todo[k]!!.z)
+        assertEquals(1, m.todo[k]!!.p)
+        assertEquals(0, SharedCore.tickTodo(m.todo, k, 7_000_000).second)
+        val gone = SharedCore.removeTodo(other, k, 8_000_000)
+        assertTrue(SharedCore.todos(SyncCore.merge(m, rt(SyncCore.State(todo = gone)), 8_000_001, false).first.todo).isEmpty())
+    }
+
+    @Test fun todoListOrderAndToday() {
+        var t: Map<String, SharedCore.Todo> = emptyMap()
+        val ids = listOf("water the plants", "call the plumber", "buy a phone case").mapIndexed { i, s ->
+            SharedCore.addTodo(t, s, i + 1L)!!.also { t = it.first }.second }
+        t = SharedCore.tickTodo(t, ids[0], SharedCore.TODO_MIN_AGE + 10).first
+        t = SharedCore.tickTodo(t, ids[2], SharedCore.TODO_MIN_AGE + 20).first
+        assertEquals(listOf(ids[1], ids[2], ids[0]), SharedCore.todos(t).map { it.id })
+        assertEquals(listOf(ids[1]), SharedCore.findTodos(t, "the plumber").map { it.id })
+        assertEquals(2 to 40, SharedCore.doneSince(t, 0))
+        val tidy = SharedCore.dropOldTodos(t, SharedCore.TODO_MIN_AGE + 20 + SharedCore.DONE_SHOWN + 1)
+        assertEquals(listOf(ids[1]), SharedCore.todos(tidy).map { it.id })
+    }
+
+    /** A to-do the way the PC writes it (sync_core.py). */
+    @Test fun readsThePcsTodos() {
+        val pc = JSONObject("""{"rem": {}, "prof": {}, "todo": {"abcd1234": {"t": "edit the video", "z": "big", "c": 1, "u": 2, "d": 0, "p": 0},
+            "abcd5678": {"x": 5}, "BAD!": {"t": "x", "c": 1, "u": 1}}}""")
+        val s = SyncCore.parse(pc)
+        assertEquals(listOf("edit the video"), SharedCore.todos(s.todo).map { it.t })
+        assertEquals(setOf("abcd1234", "abcd5678"), s.todo.keys)
+        assertEquals(s, rt(s))
+    }
 }

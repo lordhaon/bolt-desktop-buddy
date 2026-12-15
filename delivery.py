@@ -371,9 +371,7 @@ class DeliveryMixin:
             themes.track(w)
             self.dm_wins[fid] = w
         self.dm_unread.pop(fid, None)
-        w.show()
-        w.raise_()
-        w.activateWindow()
+        themes.bring_to_front(w)
         if self.friends_win and self.friends_win.isVisible():
             self.friends_win.refresh()
 
@@ -871,12 +869,10 @@ class DeliveryMixin:
     def open_friends(self):
         from friends_window import FriendsWindow
         if self.friends_win and self.friends_win.isVisible():
-            return self.friends_win.raise_()
+            return themes.bring_to_front(self.friends_win)
         self.friends_win = FriendsWindow(self)
         themes.track(self.friends_win)
-        self.friends_win.show()
-        self.friends_win.raise_()
-        self.friends_win.activateWindow()
+        themes.bring_to_front(self.friends_win)
 
     def say_hi_to(self, fid):
         self.send_dm(fid, random.choice(["Hi! 👋", "Sending you sparkles! ✨" if self.is_pet() else "Beep boop, hello!",

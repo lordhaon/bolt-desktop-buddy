@@ -5,7 +5,7 @@ day_log.json, next to notes.json:
                              "first": "08:52", "apps": {"Code": 140, ...}}},
      "best": 6, "paid": {"7": "2026-12-09"}}
 Kept for KEEP days. "apps" is minutes in each app, only while "Spot things I do often" is on (habit_watch.py).
-A day counts for the streak when you did something real: a focus session, a reminder ticked off, a habit, or a note.
+A day counts for the streak when you did something real: a focus session, a reminder or to-do ticked off, a habit, or a note.
 No Qt here.
 """
 import json
@@ -14,11 +14,11 @@ import threading
 from datetime import date, datetime, timedelta
 
 KEEP = 60
-REAL = ("focus", "reminder", "habit", "note")
+REAL = ("focus", "reminder", "habit", "note", "todo")
 # streak milestones: days in a row -> (coins, XP)
 MILESTONES = {3: (10, 15), 7: (25, 30), 14: (50, 60), 30: (100, 120), 60: (150, 200), 100: (250, 300)}
 WORDS = {"focus": ("focus session", "focus sessions"), "reminder": ("reminder done", "reminders done"),
-         "habit": ("habit logged", "habits logged"), "note": ("note written", "notes written"),
+         "habit": ("habit logged", "habits logged"), "todo": ("to-do ticked off", "to-dos ticked off"), "note": ("note written", "notes written"),
          "sent": ("file sent to a friend", "files sent to friends"), "dm": ("message to a friend", "messages to friends")}
 
 

@@ -44,6 +44,30 @@ def find_mic(pa, want=""):
     return None
 
 
+def mic_signature():
+    """What Windows has for microphones right now: their names and which is the default. From winmm, which (unlike
+    PortAudio's list, read once when it starts) sees a headset plugged in or a new default straight away. None if unknown."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Caps(ctypes.Structure):
+            _fields_ = [("wMid", wintypes.WORD), ("wPid", wintypes.WORD), ("vDriverVersion", wintypes.UINT),
+                        ("szPname", wintypes.WCHAR * 32), ("dwFormats", wintypes.DWORD), ("wChannels", wintypes.WORD),
+                        ("wReserved1", wintypes.WORD)]
+        winmm = ctypes.windll.winmm
+        names = []
+        for i in range(winmm.waveInGetNumDevs()):
+            c = Caps()
+            if winmm.waveInGetDevCapsW(i, ctypes.byref(c), ctypes.sizeof(c)) == 0:
+                names.append(c.szPname)
+        dev, flags = wintypes.DWORD(), wintypes.DWORD()
+        preferred = dev.value if winmm.waveInMessage(wintypes.HANDLE(-1), 0x2015, ctypes.byref(dev), ctypes.byref(flags)) == 0 else -1
+        return tuple(names), preferred                     # 0x2015: DRVM_MAPPER_PREFERRED_GET on WAVE_MAPPER
+    except Exception:
+        return None
+
+
 def list_mics():
     import pyaudio
     pa = pyaudio.PyAudio()
@@ -100,6 +124,8 @@ class Listener(QObject):
     level = Signal(float)        # 0..1 mic level while recording
     thinking = Signal()          # recording finished, transcribing
     heard = Signal(str)          # what you said ("" = nothing)
+    using = Signal(str)          # the mic he switched to, after it changed (a headset plugged in, a new default)
+    trouble = Signal(str)        # "silent": the mic sends nothing at all (blocked in Windows privacy, or muted)
 
     def __init__(self, name="Bolt", mic="", sensitivity=0.6, is_busy=None):
         super().__init__()
@@ -114,6 +140,9 @@ class Listener(QObject):
         self._stop = threading.Event()
         self.thread = None
         self.whisper = None
+        self.device = ""             # the mic that's open
+        self.live_level = 0.0        # 0..1, how loud the mic is right now (Settings shows it)
+        self._reopen = False
 
     # ---- control
     def start(self):
@@ -125,6 +154,13 @@ class Listener(QObject):
 
     def stop(self):
         self._stop.set()
+
+    def reopen(self, mic):
+        """Switch to another mic ("" = the Windows default) without stopping: the running loop opens it next."""
+        self.mic = mic
+        self._reopen = True
+        if not (self.thread and self.thread.is_alive()):
+            self.start()
 
     def listen_now(self):
         """Skip the wake word (menu 'Listen now' / push to talk)."""
@@ -187,72 +223,134 @@ class Listener(QObject):
                     return " ".join(text[i:i + 1 + len(name)]), more
         return None
 
+    def _open(self):
+        """(PyAudio, stream, the mic's name). A fresh PyAudio each time, so it sees mics plugged in since."""
+        import pyaudio
+        pa = pyaudio.PyAudio()
+        try:
+            idx = find_mic(pa, self.mic)
+            info = pa.get_device_info_by_index(idx) if idx is not None else pa.get_default_input_device_info()
+            stream = pa.open(format=pyaudio.paInt16, channels=1, rate=RATE, input=True,
+                             frames_per_buffer=CHUNK, input_device_index=idx)
+        except Exception as e:
+            pa.terminate()
+            if "-9996" in str(e) or "Invalid device" in str(e) or "no default" in str(e).lower():
+                raise RuntimeError("I can't find a microphone. Plug one in, or pick yours in Menu → Settings.") from e
+            raise
+        return pa, stream, info.get("name", "")
+
+    def _wait(self, secs, sig):
+        """Up to secs, sooner if you stop him or the mics change."""
+        end = time.time() + secs
+        while time.time() < end and not self._stop.is_set():
+            time.sleep(0.25)
+            if sig is not None and mic_signature() != sig:
+                return
+
     def _run(self):
         try:
-            import pyaudio
             from vosk import Model, SetLogLevel
             SetLogLevel(-1)
             if not VOSK_MODEL.exists():
                 raise RuntimeError("the voice models aren't downloaded yet (right-click me → Menu → Settings → Setup…)")
             model = Model(str(VOSK_MODEL))
             self._vosk_model = model
-            pa = pyaudio.PyAudio()
-            stream = pa.open(format=pyaudio.paInt16, channels=1, rate=RATE, input=True,
-                             frames_per_buffer=CHUNK, input_device_index=find_mic(pa, self.mic))
         except Exception as e:
             self.ready.emit(f"Speech didn't start: {e}")
             return
         threading.Thread(target=self._load_whisper, daemon=True).start()
+        first, told, last = True, False, ""
+        while not self._stop.is_set():
+            sig = mic_signature()
+            try:
+                pa, stream, name = self._open()
+            except Exception as e:
+                if not told:                                # say it once, then keep trying quietly
+                    self.ready.emit(f"Speech didn't start: {e}")
+                    told = True
+                self._wait(5, sig)
+                continue
+            self.device = name
+            if first:
+                self.ready.emit("")
+            elif name != last:
+                self.using.emit(name)
+            elif told:
+                self.using.emit(name)                       # back after it failed
+            first, told, last = False, False, name
+            try:
+                self._listen(stream, model, sig)
+            except Exception as e:                          # unplugged, or the device went away
+                print("mic stopped:", e)
+                self._wait(1, None)
+            finally:
+                try:
+                    stream.stop_stream()
+                    stream.close()
+                except Exception:
+                    pass
+                pa.terminate()
+                self.live_level = 0.0
+
+    def _listen(self, stream, model, sig):
+        """Until you stop him, or the mics change (then he opens the right one again)."""
         rec = self._make_rec(model)
-        self.ready.emit("")
         noise = 200.0
         utt = []                 # audio of the phrase Vosk is currently working on
-        try:
-            while not self._stop.is_set():
-                chunk = stream.read(CHUNK, exception_on_overflow=False)
-                if self._grammar_dirty:
-                    rec = self._make_rec(model)
-                follow, self._follow = self._follow, 0.0
-                if follow and not self._force and self.enabled and not self.is_busy():
-                    self.woke.emit(FOLLOW)
-                    self._record(stream, noise, follow)
-                    rec = self._make_rec(model)
+        n, zeros, warned = 0, 0, False
+        while not self._stop.is_set():
+            chunk = stream.read(CHUNK, exception_on_overflow=False)
+            n += 1
+            if self._reopen or (n % 30 == 0 and mic_signature() != sig):
+                self._reopen = False
+                return
+            if not any(chunk):
+                zeros += 1
+                if zeros == 80 and not warned:              # 8 s of pure nothing: no real mic is that quiet
+                    warned = True
+                    self.trouble.emit("silent")
+            else:
+                zeros = 0
+            level = rms(chunk)
+            self.live_level = min(1.0, level / 3000)
+            if self._grammar_dirty:
+                rec = self._make_rec(model)
+            follow, self._follow = self._follow, 0.0
+            if follow and not self._force and self.enabled and not self.is_busy():
+                self.woke.emit(FOLLOW)
+                self._record(stream, noise, follow)
+                rec = self._make_rec(model)
+                utt = []
+                continue
+            if self._force:
+                self._force = False
+                self.woke.emit("")
+                self._record(stream, noise)
+                rec = self._make_rec(model)
+                continue
+            if not self.enabled or self.is_busy():
+                if utt:
+                    rec = self._make_rec(model)   # forget half-heard audio (e.g. his own voice)
                     utt = []
-                    continue
-                if self._force:
-                    self._force = False
-                    self.woke.emit("")
-                    self._record(stream, noise)
+                continue
+            noise = noise * 0.98 + min(level, noise * 3) * 0.02     # background loudness
+            utt.append(chunk)
+            if rec.AcceptWaveform(chunk):
+                hit = self._wake_hit(json.loads(rec.Result()))
+                said = b"".join(utt)
+                utt = []
+                if hit:
+                    phrase, more = hit
+                    self.woke.emit(phrase)
+                    text = self._after_name(self._transcribe(said)) if more else ""
+                    if text:
+                        self.thinking.emit()
+                        self.heard.emit(text)
+                    else:
+                        self._record(stream, noise)
                     rec = self._make_rec(model)
-                    continue
-                if not self.enabled or self.is_busy():
-                    if utt:
-                        rec = self._make_rec(model)   # forget half-heard audio (e.g. his own voice)
-                        utt = []
-                    continue
-                level = rms(chunk)
-                noise = noise * 0.98 + min(level, noise * 3) * 0.02     # background loudness
-                utt.append(chunk)
-                if rec.AcceptWaveform(chunk):
-                    hit = self._wake_hit(json.loads(rec.Result()))
-                    said = b"".join(utt)
-                    utt = []
-                    if hit:
-                        phrase, more = hit
-                        self.woke.emit(phrase)
-                        text = self._after_name(self._transcribe(said)) if more else ""
-                        if text:
-                            self.thinking.emit()
-                            self.heard.emit(text)
-                        else:
-                            self._record(stream, noise)
-                        rec = self._make_rec(model)
-                elif len(utt) > 150:
-                    utt = utt[-150:]                                # never keep more than 15 s
-        finally:
-            stream.stop_stream()
-            stream.close()
-            pa.terminate()
+            elif len(utt) > 150:
+                utt = utt[-150:]                                # never keep more than 15 s
 
     def _record(self, stream, noise, follow=0.0):
         """Record until you've stopped talking, then transcribe. With follow: wait that long for you to start, and shrug off
@@ -279,6 +377,7 @@ class Listener(QObject):
             chunk = stream.read(CHUNK, exception_on_overflow=False)
             frames.append(chunk)
             lv = rms(chunk)
+            self.live_level = min(1.0, lv / 3000)
             self.level.emit(min(1.0, lv / (thresh * 4)))
             if lv > thresh:
                 if not started:

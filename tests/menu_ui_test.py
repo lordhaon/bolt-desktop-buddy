@@ -51,7 +51,7 @@ pump(0.5)
 nav = [(w.nav.item(i).text(), w.nav.item(i).data(Qt.UserRole + 1)) for i in range(w.nav.count())]
 heads = [t for t, k in nav if k == M.NavDelegate.HEAD]
 assert heads == ["Every day", "Do things", "Bolt"], heads
-assert [t for t, k in nav if k != M.NavDelegate.HEAD][:3] == ["Home", "Reminders", "Notes"], nav
+assert [t for t, k in nav if k != M.NavDelegate.HEAD][:4] == ["Home", "Reminders", "To-dos", "Notes"], nav
 assert w.badges.get("Notes") == 2, w.badges
 shot(w, "menu_home")
 for i, (t, k) in enumerate(nav):          # every page opens and is the one shown

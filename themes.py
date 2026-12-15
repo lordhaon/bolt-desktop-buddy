@@ -11,6 +11,7 @@ The config key "theme" is "auto" (match the buddy: robot -> tech, animals -> for
 import math
 import random
 import re
+import sys
 import weakref
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, Signal
@@ -735,3 +736,23 @@ PORTAL = {
 
 def portal_style(p_name=None):
     return PORTAL.get(p_name or _state["name"], PORTAL["tech"])
+
+
+def bring_to_front(w):
+    """Show a window in front of everything once, as a normal window: others can still cover it afterwards (being
+    "always on top" got in the way of reading what was behind the menu). Windows may refuse a plain activateWindow when
+    the request came from a voice command or a timer, so it's lifted to the top and straight back down."""
+    if w.isMinimized():
+        w.showNormal()
+    else:
+        w.show()
+    w.raise_()
+    w.activateWindow()
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            hwnd, user32 = int(w.winId()), ctypes.windll.user32
+            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0013)     # HWND_TOPMOST; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+            user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, 0x0013)     # HWND_NOTOPMOST: in front, but not stuck there
+        except Exception:
+            pass

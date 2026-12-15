@@ -1,4 +1,4 @@
-"""The pet game on the PC: you earn XP by spending time with him, and he wears the same hat as on the phone.
+"""The pet game on the PC: you earn XP by spending time with him and by getting real things done (to-dos are in todos.py), and he wears the same hat as on the phone.
 What's shared, and how, is in pet_core.py. The needs, mini-games, food and decorations are on the phone.
 """
 import math
@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor
 import pet_core
 
 # what earns XP here: how much, and how many seconds before the same thing earns again
-XP = {"click": (1, 20), "chat": (2, 15), "trick": (3, 20), "play": (2, 20), "reminder": (4, 5)}
+XP = {"click": (1, 20), "chat": (2, 15), "trick": (3, 20), "play": (2, 20), "reminder": (10, 5)}
 
 OUT, WHITE = QColor("#1a1320"), QColor("#ffffff")
 GOLD, GOLD_D, RED, BLUE, BLUE_D = (QColor(c) for c in ("#ffd84a", "#c9962a", "#e0533d", "#3a8fd1", "#25608f"))

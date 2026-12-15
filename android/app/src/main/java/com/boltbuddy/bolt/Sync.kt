@@ -30,7 +30,7 @@ object SyncCore {
     data class State(val rem: Map<String, Rem> = emptyMap(), val prof: Map<String, Val> = emptyMap(), val pet: Pet.Share = Pet.Share(),
                      val note: Map<String, Note> = emptyMap(), val chat: Map<String, SharedCore.Tab> = emptyMap(),
                      val mem: Map<String, SharedCore.Mem> = emptyMap(), val kv: Map<String, SharedCore.Kv> = emptyMap(),
-                     val host: SharedCore.Host? = null)
+                     val host: SharedCore.Host? = null, val todo: Map<String, SharedCore.Todo> = emptyMap())
 
     fun newId() = UUID.randomUUID().toString().replace("-", "").take(16)
     private fun okMs(v: Long) = v in 0 until 100_000_000_000_000L
@@ -87,7 +87,8 @@ object SyncCore {
             }
         }
         return State(rem, prof, Pet.Share.parse(o?.optJSONObject("pet")), note, SharedCore.parseChat(o?.optJSONObject("chat")),
-            SharedCore.parseMem(o?.optJSONObject("mem")), SharedCore.parseKv(o?.optJSONObject("kv")), SharedCore.parseHost(o?.optJSONObject("host")))
+            SharedCore.parseMem(o?.optJSONObject("mem")), SharedCore.parseKv(o?.optJSONObject("kv")), SharedCore.parseHost(o?.optJSONObject("host")),
+            SharedCore.parseTodo(o?.optJSONObject("todo")))
     }
 
     fun json(s: State) = JSONObject().apply {
@@ -105,6 +106,7 @@ object SyncCore {
         put("pet", s.pet.json())
         put("chat", SharedCore.chatJson(s.chat))
         put("mem", SharedCore.memJson(s.mem))
+        put("todo", SharedCore.todoJson(s.todo))
         put("kv", SharedCore.kvJson(s.kv))
         put("host", SharedCore.hostJson(s.host))
         put("prof", JSONObject().apply {
@@ -205,7 +207,7 @@ object SyncCore {
         }
         return State(rem, prof, mine.pet.merge(theirs.pet, theirsWin), note, SharedCore.mergeChat(mine.chat, theirs.chat, theirsWin),
             SharedCore.mergeMem(mine.mem, theirs.mem, now, theirsWin), SharedCore.mergeKv(mine.kv, theirs.kv, theirsWin),
-            SharedCore.mergeHost(mine.host, theirs.host, theirsWin)) to show
+            SharedCore.mergeHost(mine.host, theirs.host, theirsWin), SharedCore.mergeTodo(mine.todo, theirs.todo, now, theirsWin)) to show
     }
 
     /** The same reminder made on two devices before they shared: keep one (sync_core.drop_doubles). */
@@ -232,7 +234,7 @@ object SyncCore {
         var show: List<Rem> = emptyList()
         req.optJSONObject("state")?.let { theirs ->
             val (merged, sh) = merge(s, parse(theirs), now, theirsWin = false)
-            s = dropDoubles(merged, now).let { it.copy(chat = SharedCore.dropOldTabs(it.chat, now)) }
+            s = dropDoubles(merged, now).let { it.copy(chat = SharedCore.dropOldTabs(it.chat, now), todo = SharedCore.dropOldTodos(it.todo, now)) }
             show = sh
         }
         val r = rev(s)
@@ -288,11 +290,11 @@ object Sync {
     fun setHome(fid: String) {
         Prefs.shareHome = fid
         val keep = state
-        state = SyncCore.State(chat = keep.chat, mem = keep.mem, kv = keep.kv)
+        state = SyncCore.State(chat = keep.chat, mem = keep.mem, kv = keep.kv, todo = keep.todo)
         rev = ""; sent = null; tell = ""; status = if (fid.isEmpty()) "" else "Connecting…"
         if (fid.isEmpty() && Art.id.isNotEmpty()) { Art.clear(); BoltService.instance?.reloadLook() }   // not the PC's buddy any more
         if (on) { Prefs.saveReminders(Prefs.reminders()); Prefs.saveNotes(Prefs.notes()); sync() }
-        Chats.changed()
+        Chats.changed(); Todos.changed()
     }
 
     /** Make a device the host: this phone (Prefs.linkId) or the PC. Everything is shared first, so nothing is lost. */
@@ -425,6 +427,7 @@ object Sync {
         if (show.isNotEmpty()) BoltService.instance?.showReminder(show.map { it.t to "" })
         BoltService.instance?.remindersChanged()
         if (before.chat != next.chat || before.mem != next.mem) Chats.changed()
+        if (before.todo != next.todo) Todos.changed()
     }
 
     private fun applyProfile(s: SyncCore.State): Boolean {

@@ -50,7 +50,6 @@ class ConnectionsWindow(QDialog):
     def __init__(self, cfg, parent=None, plugins=()):
         super().__init__(parent)
         self.setWindowTitle("Connections")
-        self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setStyleSheet(STYLE)
         self.resize(520, 470)
         self.relay = _Relay()

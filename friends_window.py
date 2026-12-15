@@ -27,7 +27,6 @@ class FriendsWindow(QDialog):
         super().__init__()
         self.bot, self.link = bot, bot.link
         self.setWindowTitle("Bot friends")
-        self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setStyleSheet(STYLE)
         self.resize(460, 560)
         lay = QVBoxLayout(self)
@@ -276,7 +275,6 @@ class DMWindow(QDialog):
     def __init__(self, bot, fid):
         super().__init__()
         self.bot, self.link, self.fid = bot, bot.link, fid
-        self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setStyleSheet(STYLE + "QTextBrowser { background:#2a2f3a; border:1px solid #3d4452; border-radius:4px; }")
         self.resize(380, 460)
         lay = QVBoxLayout(self)

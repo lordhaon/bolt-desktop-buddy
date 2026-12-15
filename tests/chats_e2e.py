@@ -11,7 +11,7 @@ tmp = Path(tempfile.mkdtemp())
 bot.CONFIG_PATH, bot.REMINDERS_PATH = tmp / "config.json", tmp / "reminders.json"
 US = tmp / "skills"; US.mkdir(); (US / "data").mkdir()
 skills.SKILLS_DIR, skills.DATA_DIR = US, US / "data"
-(US / "data" / "lists.json").write_text(json.dumps({"shopping": ["milk"]}))
+(US / "data" / "lists.json").write_text(json.dumps({"lists": {"shopping": ["milk"]}}))
 SEC = {}
 bot.get_secret = lambda k: SEC.get(k, "") if k == "link_key" else ""
 bot.read_secret = bot.get_secret
@@ -131,7 +131,7 @@ S.stamp_kv(p, "lists", {"shopping": ["milk", "eggs"]}, int(time.time() * 1000) +
 phone_sync(); pump(.3)
 assert texts("watch") == ["what time is it", "Snack o'clock!"], texts("watch")
 assert "Plays the piano" in [m["t"] for m in S.memories(b.sync_state)]
-assert json.loads((US / "data" / "lists.json").read_text()) == {"shopping": ["milk", "eggs"]}, "lists come across"
+assert json.loads((US / "data" / "lists.json").read_text()) == {"lists": {"shopping": ["milk", "eggs"]}}, "lists come across"
 c.tabs.setCurrentIndex(1); pump(.1)
 assert "Snack o'clock" in c.log.toPlainText(), "the Watch tab shows the watch's chat"
 c.tabs.setCurrentIndex(0); pump(.1)

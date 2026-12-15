@@ -60,7 +60,6 @@ class ShareSetupDialog(QDialog):
         super().__init__(parent)
         self.cfg, self.reminders = cfg, reminders
         self.setWindowTitle("Share setup to phone")
-        self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setStyleSheet("QDialog{background:#1e222b;color:#e6e6e6} QLabel{color:#cfd6e4} QCheckBox{color:#e6e6e6}"
                            "QPushButton{background:#3a4150;color:#fff;border:none;border-radius:4px;padding:6px 12px}")
         lay = QVBoxLayout(self)

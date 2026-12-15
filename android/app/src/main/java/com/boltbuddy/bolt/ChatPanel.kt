@@ -287,6 +287,7 @@ class ChatPanel(private val host: Context, private val home: Boolean, private va
 
     private fun rest(text: String) {
         Chats.command(text)?.let { return boltSays(it) }          // "remember that …", "forget …", "what do you remember"
+        Todos.command(text)?.let { return boltSays(it) }          // "add a big to-do: …", "I did …", "what's on my to-do list"
         Routines.called(text, Routines.all(), Prefs.name)?.let { r ->
             boltSays("📋 Okay, ${r.name}.")
             return Routines.run(host, r, "")

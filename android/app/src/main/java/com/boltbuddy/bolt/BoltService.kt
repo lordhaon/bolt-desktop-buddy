@@ -1218,7 +1218,7 @@ class BoltService : Service() {
             val list = Prefs.reminders(); items.forEach { list.add(Reminder(due, it)) }; Prefs.saveReminders(list)
         }
         updateStatus()
-        if (!snooze) effect("sparkle")
+        if (!snooze) { effect("sparkle"); if (items.isNotEmpty()) Pet.earn { addXp(10) } }      // a reminder done: +10 XP, as on the PC
         val line = if (snooze) "Okay, I'll bug you again in ${Prefs.snoozeMinutes} minutes." else
             listOf("Nice work!", "Checked off! Proud of you.", "Mission accomplished!").random()
         if (floating || stage != null) say(line, 4)

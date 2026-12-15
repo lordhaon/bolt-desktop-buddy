@@ -80,7 +80,7 @@ class CustomizeWindow(QWidget):
     test_voice = Signal(dict)
 
     def __init__(self, cfg, draw_robot, parts, palettes, grid, voices, part_filter=None):
-        super().__init__(None, Qt.Window | Qt.WindowStaysOnTopHint)
+        super().__init__(None, Qt.Window)
         self.setObjectName("root")
         self.setAttribute(Qt.WA_StyledBackground)
         self.setStyleSheet(STYLE)

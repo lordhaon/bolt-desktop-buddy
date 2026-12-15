@@ -60,7 +60,7 @@ class BuddyDayMixin:
 
     # ---------------------------------------------------------------- things done
     def did(self, kind, n=1):
-        """Count something you did today: focus, focus_min, reminder, habit, note, sent, dm."""
+        """Count something you did today: focus, focus_min, reminder, habit, note, todo, sent, dm."""
         if not hasattr(self, "day_log"):
             return
         hit = self.day_log.add(kind, n)

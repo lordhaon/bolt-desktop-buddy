@@ -87,6 +87,12 @@ card shows.
   about me" lists them; "forget my dog" forgets. He also picks up lasting facts on his own after a few messages (the AI
   reads the chat and notes things like the names of your pets or what you like). See, add and delete them in
   **Menu → Memories**, where you can also turn the learning off. With sharing on, your phone knows them too.
+- **To-dos that level him up:** tick something off and he earns XP by its size: ⚡ quick +10, 🔧 normal +20, 💪 big +35,
+  🏔️ huge +70. Say "add a big to-do: edit the video", "add call the plumber to my to-do list", "I did call the plumber",
+  "what's on my to-do list" or "what level am I", or use **Menu → To-dos** (tick the box when it's done). A to-do pays
+  once, and only after it's been on the list a couple of minutes, so it's for doing, not typing. A reminder you tick off
+  pays +10, and focus sessions and habits pay too. With sharing on, your phone has the same to-dos and XP. The code:
+  `todos.py`, and the shared rules in `sync_core.py`.
 - Chat commands: `/remind 10m stretch`, `/remind 3:30pm call mom`, `/reminders`,
   `/model qwen2.5:7b`, `/clear`, `/mute`, `/help`.
   Plain English also works, for example:
@@ -183,7 +189,11 @@ pulls out a microphone, and blue sound bars bounce as you talk. When you stop, h
 - **Talk** on the quick wheel, the 🎙 button beside the chat box (or `/listen`) skips the wake word. The button turns red
   while he listens and yellow while he works out what you said.
 - Turn it off with **Listen for "Hey Bolt"** in the menu or `/listen off`.
-- Mic: `/listen mics` lists them, and `/listen mic razer` picks one. `mic_device` in config holds the choice, and empty means the Windows default.
+- Mic: pick one in **Menu → Settings → Microphone**, where a bar shows how loud he hears you. Or type `/listen mics` to list
+  them, and `/listen mic razer` to pick one. `mic_device` in config holds the choice, and empty means the Windows default.
+  He follows the mics as they change: plug in a headset (or Windows picks a new default) and he switches to it, and if
+  the mic is unplugged he goes back to another one. If the mic sends nothing at all, he tells you: it's muted, or
+  Windows is blocking it (Settings → Privacy & security → Microphone → "Let desktop apps access your microphone").
 - If he wakes up by accident, raise `wake_sensitivity` (default 0.6). If he misses you, lower it.
 - He doesn't listen for the wake word while he's talking, so he can't wake himself up.
 
@@ -486,6 +496,8 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
   - **Chat** by typing or with the 🎙 button. Replies show in his bubble and are spoken. (When he's roaming, tap him to chat.)
     Tabs above the chat work like the PC's: **Chat**, **Watch**, and **+** for more; long-press a tab to rename, clear or
     close it. "Remember that…" works here too, and **Menu → 🧠 Memories** shows what he remembers (`Chats.kt`, `Shared.kt`).
+  - **Menu → ✅ To-dos:** add one with a size, tap it when it's done for its XP, long-press to resize or remove it. "I did …"
+    and "add a big to-do: …" work in the chat too, and ticking off a reminder pays +10 XP (`Todos.kt`, `TodosActivity.kt`).
   - **Long-press** for his menu: round buttons for Chat, Talk, Take a note, Remind me, Notes, Routines, Tricks and Settings,
     then the rest in groups (Every day, Do things, and his own), with counts for your notes and reminders. Tap **Tricks** to show them.
   - **Drag and drop** him: he crashes, or catches himself with the rocket boots.

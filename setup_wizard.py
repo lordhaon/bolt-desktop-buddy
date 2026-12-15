@@ -109,7 +109,7 @@ class _Relay(QObject):
 class SetupWizard(QDialog):
     def __init__(self, cfg, draw_robot, parts, palettes, grid, voices, part_filter, test_ai=None, test_voice=None,
                  get_secret=None, set_secret=None, first_run=True):
-        super().__init__(None, Qt.Window | Qt.WindowStaysOnTopHint)
+        super().__init__(None, Qt.Window)
         self.setObjectName("wizard")
         self.setStyleSheet(STYLE)
         self.setWindowTitle("Set up your desktop buddy")

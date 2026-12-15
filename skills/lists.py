@@ -41,7 +41,7 @@ def _list_name(s):
     s = (s or "").lower().strip()
     s = re.sub(r"\b(?:my|the|a)\b", "", s).strip()
     s = {"todo": "to-do", "to do": "to-do", "grocery": "shopping", "groceries": "shopping"}.get(s, s)
-    return s or "to-do"
+    return s or "shopping"
 
 
 def _join(items):

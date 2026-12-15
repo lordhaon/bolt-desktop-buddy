@@ -130,7 +130,6 @@ class IgnoreAppsDialog(QDialog):
     def __init__(self, apps, ignored, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Notification apps")
-        self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.resize(360, 480)
         self.setStyleSheet("""
             QDialog { background:#1e222b; color:#e6e6e6; }

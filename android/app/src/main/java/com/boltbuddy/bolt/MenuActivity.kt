@@ -140,6 +140,10 @@ class MenuActivity : Activity() {
             run { startActivity(NotepadActivity.open(this)) }
         }
         row("📝", "Notes", "Find, edit and share your notes", notes) { open(NotesActivity::class.java) }
+        val todos = Todos.open().size
+        row("✅", "To-dos", if (todos == 0) "Tick things off to level ${Prefs.name} up" else "$todos to do · tick them off for XP", todos) {
+            open(TodosActivity::class.java)
+        }
         row("⏰", "Reminders", if (reminders == 0) "Say \"remind me in 10 minutes to…\"" else "$reminders coming up", reminders) {
             open(ChatActivity::class.java) { putExtra("type", "what are my reminders") }
         }

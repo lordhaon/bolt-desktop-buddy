@@ -145,7 +145,7 @@ def yes(parent, text):
 # line icons for the sidebar (the same set as the quick wheel)
 ICONS = {
     "Home": "M3 11l9-7 9 7v9h-6v-6H9v6H3z", "Reminders": "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
-    "Notes": "M5 3h10l4 4v14H5zM14 3v5h5M8 13h8M8 17h6",
+    "Notes": "M5 3h10l4 4v14H5zM14 3v5h5M8 13h8M8 17h6", "To-dos": "M4 5h16v14H4zM8 12l3 3 5-6",
     "Focus timer": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "Habits": "M4 12l5 5L20 6",
     "Calendar": "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5", "Routines": "M5 6h10M5 12h14M5 18h8M18 15l3 3-3 3",
     "Shortcuts": "M3 7h7l2 2h9v10H3z", "Scripts": "M8 8l-4 4 4 4M16 8l4 4-4 4", "Clipboard": "M8 4h8v3H8zM6 5H5v16h14V5h-1",
@@ -320,7 +320,7 @@ class HomePage(Page):
             self.hats[key] = (b, name, emoji, price)
             grid.addWidget(b, i // 4, i % 4)
         self.lay.addLayout(grid)
-        self.lay.addWidget(label("You earn XP by clicking him, chatting, throwing him, tricks, reminders, focus sessions and habits. "
+        self.lay.addWidget(label("You earn XP by clicking him, chatting, throwing him, tricks, to-dos, reminders, focus sessions and habits. "
                                  "It's shared with your phone if you share the bot.", "help"))
         self.lay.addWidget(label("Quick", "h"))
         self.lay.addLayout(row(button("💬 Chat", self.win.then(self.bot.toggle_chat), True), button("🎙 Listen now", self.win.then(self.bot.listen_now)),
@@ -1404,7 +1404,7 @@ class SkillsPage(Page):
             return self.note.setText(f"Its settings didn't work: {e}")
         themes.skin(self.dlg)
         self.dlg.accepted.connect(lambda: self.note.setText("Settings saved."))
-        self.dlg.show()
+        themes.bring_to_front(self.dlg)
 
     def add_plugin(self):
         import plugins
@@ -1545,6 +1545,19 @@ class SettingsPage(Page):
         self.keep_secs.setValue(int(bot.cfg.get("keep_listening_secs", 12) or 12))
         self.keep_secs.valueChanged.connect(lambda v: self.set_keep("keep_listening_secs", v))
         setting(lay, "Keep listening", "After you talk to him", [self.keep, self.keep_secs])
+        self.mic = QComboBox()
+        self.mic.setMinimumWidth(240)
+        self.mic.activated.connect(lambda _: self.set_mic(self.mic.currentData()))
+        self.mic_bar = QProgressBar()
+        self.mic_bar.setRange(0, 100)
+        self.mic_bar.setTextVisible(False)
+        self.mic_bar.setFixedHeight(10)
+        self.mic_note = label(name="help")
+        self.mic_note.setWordWrap(True)
+        setting(lay, "Microphone", "Talk and watch the bar move. If it doesn't, pick another mic.", [self.mic])
+        lay.addWidget(self.mic_bar)
+        lay.addWidget(self.mic_note)
+        self.mic_timer = QTimer(self, interval=80, timeout=self.show_level)
         left.addWidget(talk)
 
         more, lay = card("More settings")
@@ -1602,6 +1615,43 @@ class SettingsPage(Page):
     def set_keep(self, key, v):
         self.bot.cfg[key] = v
         self.bot.skill_mgr.save_config(self.bot.cfg)
+
+    def fill_mics(self):
+        import listen
+        try:
+            names = [n for n in listen.list_mics() if "sound mapper" not in n.lower()]
+        except Exception:
+            names = []
+        want = self.bot.cfg.get("mic_device", "")
+        self.mic.clear()
+        self.mic.addItem("Windows default", "")
+        for n in names:
+            self.mic.addItem(n, n)
+        if want and self.mic.findData(want) < 0:
+            self.mic.addItem(f"{want} (not plugged in: using the default)", want)
+        self.mic.setCurrentIndex(max(0, self.mic.findData(want)))
+
+    def set_mic(self, name):
+        self.bot.cfg["mic_device"] = name or ""
+        self.bot.skill_mgr.save_config(self.bot.cfg)
+        self.bot.restart_listener()
+
+    def show_level(self):
+        ls = self.bot.listener
+        on = bool(self.bot.cfg.get("listen", True)) and ls.thread is not None and ls.thread.is_alive()
+        self.mic_bar.setValue(int(100 * min(1.0, ls.live_level * 3)) if on else 0)
+        self.mic_note.setText(f"Hearing: {ls.device}" if on and ls.device else
+                              "Listening is off: turn it on above." if not self.bot.cfg.get("listen", True) else
+                              "The microphone isn't open yet." if not on else "")
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.fill_mics()
+        self.mic_timer.start()
+
+    def hideEvent(self, e):
+        self.mic_timer.stop()
+        super().hideEvent(e)
 
     def refresh(self):
         from version import VERSION
@@ -1836,10 +1886,122 @@ class MemoriesPage(Page):
         self.bot.skill_mgr.save_config(self.bot.cfg)
 
 
-PAGES = [HomePage, RemindersPage, NotesPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ScriptsPage, CalendarPage, ClipboardPage, SkillsPage,
+class TodosPage(Page):
+    TITLE, ICON = "To-dos", "✅"
+    HELP = ("Tick things off and he levels up: ⚡ quick +10 XP, 🔧 normal +20, 💪 big +35, 🏔️ huge +70. A to-do pays once, "
+            "and only after it's been on the list a couple of minutes. Shared with your phone if you share the bot.")
+
+    def build(self):
+        import sync_core
+        self.level = label(name="big")
+        self.bar = QProgressBar()
+        self.lay.addWidget(self.level)
+        self.lay.addWidget(self.bar)
+        self.add_box = QLineEdit(placeholderText="Something to get done…  (call the plumber)")
+        self.add_box.returnPressed.connect(self.add)
+        self.size = QComboBox()
+        for z in sync_core.SIZES:
+            self.size.addItem(f"{sync_core.SIZE_ICONS[z]} {z.title()}  +{sync_core.SIZES[z]} XP", z)
+        self.size.setCurrentIndex(1)
+        self.lay.addLayout(row((self.add_box, 1), self.size, button("Add", self.add, True)))
+        self.list = QListWidget()
+        self.list.setWordWrap(True)
+        self.list.itemChanged.connect(self.ticked)
+        self.list.itemSelectionChanged.connect(self.picked)
+        self.lay.addWidget(self.list, 1)
+        self.count = label(name="help")
+        self.resize_box = QComboBox()
+        self.resize_box.addItem("Change size…", "")
+        for z in sync_core.SIZES:
+            self.resize_box.addItem(f"{sync_core.SIZE_ICONS[z]} {z.title()}", z)
+        self.resize_box.activated.connect(self.resize)
+        self.remove_btn = button("Remove", self.remove)
+        self.lay.addLayout(row((self.count, 1), self.resize_box, self.remove_btn))
+        self.bot._todos_page = lambda: self.isVisible() and self.fill()
+        self.setMinimumHeight(460)
+
+    def refresh(self):
+        self.fill()
+
+    def fill(self):
+        import sync_core
+        import todos
+        level, into, need, coins = self.bot.pet_status()
+        n, xp, open_ = self.bot.todo_summary()
+        self.level.setText(f"⭐ Level {level}")
+        self.bar.setRange(0, need)
+        self.bar.setValue(into)
+        self.bar.setFormat(f"{into} / {need} XP to level {level + 1}")
+        self.list.blockSignals(True)
+        self.list.clear()
+        for t in sync_core.todos(self.bot.sync_state):
+            z = t["z"]
+            it = QListWidgetItem(f"{sync_core.SIZE_ICONS[z]}  {t['t']}" + ("" if t["d"] else f"   +{sync_core.SIZES[z]} XP"))
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if t["d"] else Qt.Unchecked)
+            if t["d"]:
+                f = it.font()
+                f.setStrikeOut(True)
+                it.setFont(f)
+                it.setForeground(QColor("#8a93a3"))
+            it.setToolTip(todos.size_line(z) + ("  ·  done" if t["d"] else "  ·  tick it when it's done"))
+            it.setData(Qt.UserRole, t["id"])
+            self.list.addItem(it)
+        self.list.blockSignals(False)
+        self.count.setText((f"{len(open_)} to do" if open_ else "All done! 🎉" if n else "Nothing on the list yet.") +
+                           (f"  ·  {n} done today, +{xp} XP" if n else ""))
+        self.picked()
+
+    def picked(self):
+        sel = bool(self.list.selectedItems())
+        self.remove_btn.setEnabled(sel)
+        self.resize_box.setEnabled(sel)
+
+    def add(self):
+        text = self.add_box.text().strip()
+        if text:
+            if not self.bot.add_todo(text, self.size.currentData()):
+                self.bot.say(f"\"{text}\" is already on your list.", 4)
+        self.add_box.clear()
+        self.fill()
+
+    def ticked(self, it):
+        import sync_core
+        import todos
+        k = it.data(Qt.UserRole)
+        if it.checkState() == Qt.Checked:
+            said = self.bot.tick_todo(k)
+            if said:
+                self.bot.say(said, 6)
+        elif sync_core.untick_todo(self.bot.sync_state, k, todos.now_ms()):
+            self.bot.todos_saved()
+        QTimer.singleShot(0, self.fill)
+
+    def resize(self, i):
+        import sync_core
+        import todos
+        z = self.resize_box.itemData(i)
+        self.resize_box.setCurrentIndex(0)
+        if not z:
+            return
+        for it in self.list.selectedItems():
+            sync_core.size_todo(self.bot.sync_state, it.data(Qt.UserRole), z, todos.now_ms())
+        self.bot.todos_saved()
+        self.fill()
+
+    def remove(self):
+        import sync_core
+        import todos
+        for it in self.list.selectedItems():
+            sync_core.remove_todo(self.bot.sync_state, it.data(Qt.UserRole), todos.now_ms())
+        self.bot.todos_saved()
+        self.fill()
+
+
+PAGES = [HomePage, RemindersPage, TodosPage, NotesPage, FocusPage, HabitsPage, RoutinesPage, ShortcutsPage, ScriptsPage, CalendarPage, ClipboardPage, SkillsPage,
          MemoriesPage, PlayPage, FriendsPage, SettingsPage]
 LOOK = "Look and voice"               # not a page: it opens Customize
-GROUPS = [("", ["Home"]), ("Every day", ["Reminders", "Notes", "Focus timer", "Habits", "Calendar"]),
+GROUPS = [("", ["Home"]), ("Every day", ["Reminders", "To-dos", "Notes", "Focus timer", "Habits", "Calendar"]),
           ("Do things", ["Routines", "Shortcuts", "Scripts", "Clipboard"]), ("Bolt", [LOOK, "Skills", "Memories", "Play", "Friends & phone", "Settings"])]
 WORDS = {LOOK: "customize name colour color robot animal hat voice pitch speed personality theme", "Settings": "theme mute sound voice listen effects wheel"}
 
@@ -1885,7 +2047,6 @@ class BoltMenu(QDialog):
         super().__init__()
         self.bot = bot
         self.setWindowTitle(f"{bot.cfg['name']}'s menu")
-        self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setStyleSheet(STYLE.replace("url(TICK)", f"url({tick()})"))
         self.resize(900, 640)
@@ -2085,9 +2246,7 @@ class BoltMenu(QDialog):
         self._go(self.nav.currentRow())
         self._badges()
         self.timer.start()
-        self.showNormal()
-        self.raise_()
-        self.activateWindow()
+        themes.bring_to_front(self)
 
     def reskin(self):
         themes.skin(self)

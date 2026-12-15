@@ -149,7 +149,6 @@ class SettingsWindow(QDialog):
     def __init__(self, skill, ctx, style):
         super().__init__()
         self.setWindowTitle(f"{skill.name} settings")
-        self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.setStyleSheet(style)
         self.resize(480, 420)
         self.form = SettingsForm(skill, ctx)
