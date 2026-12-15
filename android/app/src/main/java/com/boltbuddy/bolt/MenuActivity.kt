@@ -147,6 +147,7 @@ class MenuActivity : Activity() {
         row("👥", "Bot friends", "Message friends' Bolts · send files") { open(FriendsActivity::class.java) }
         row("📋", "Routines", "Times, phone events and the PC's steps") { open(RoutinesActivity::class.java) }
         if (Sync.on) row("🧩", "Plugins", "Things the PC added") { open(PluginsActivity::class.java) }
+        row("🕹️", "Game Boy", "Play your RomM games with ${Prefs.name}") { open(GameBoyActivity::class.java) }
         row("📡", "Nearby signals", "Wi-Fi and Bluetooth around you") { open(SignalsActivity::class.java) }
         head(Prefs.name)
         val mems = Chats.memories().size

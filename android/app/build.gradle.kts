@@ -20,6 +20,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }    // the Game Boy core exists for these
         applicationId = "com.boltbuddy.bolt"
         minSdk = 26
         targetSdk = 35
@@ -64,6 +65,7 @@ android {
 dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("androidx.core:core:1.13.1")
+    implementation("net.java.dev.jna:jna:5.15.0@aar")       // the Game Boy: calls the mGBA core (jniLibs, MPL-2.0) with no C of our own
     implementation("com.google.android.gms:play-services-wearable:19.0.0")   // Bolt on your watch (WatchLink.kt)      // the scanner needs this at runtime (camera permission check)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")

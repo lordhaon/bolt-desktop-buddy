@@ -464,6 +464,22 @@ If you want him roaming over your other apps too, tick **Also let Bolt roam on m
 - **Home screen:** his stage is a little pet game, the chat box is underneath, and everything you can set is behind the **⚙ gear**.
   - **Look after him:** 🍎 food, ⚡ energy and 💛 mood fade slowly (never to zero, and nothing bad happens). **Feed** him, throw the **Ball**, let him **Nap**, or tap him for a pat. Tap the stage to call him over.
   - **Games:** *Star Catch* (drag to steer, catch stars, dodge zaps) and *Copy Me* (repeat his moves).
+  - **🕹️ Game Boy:** play Game Boy, Game Boy Color and Game Boy Advance games on the phone, with him watching and
+    cheering you on (Menu → **Game Boy**, or the games button). Connect your **RomM** server once (its address and a client
+    API token with `roms.read`, `platforms.read`, `assets.read` and `assets.write`) to browse and download your games, or add
+    a `.gba` / `.gb` / `.gbc` / `.zip` file with **＋**. Bring your own games.
+    - **Saves sync with RomM:** before a game starts, the newest save and save state on RomM come down (whatever they're
+      called, so the web player's `.srm` saves count); when you stop, what changed goes up as a new, dated save. Nothing on
+      RomM is ever overwritten, and a phone save that would be replaced is kept as `<game>.sav.before-romm`.
+    - **Controls:** an on-screen D-pad (8 ways), A, B, L, R, Start and Select, plus ✕, pause, 💾 save state, 📂 load state and
+      hold ⏩ to fast-forward. Turn the phone sideways for a bigger picture. A Bluetooth controller works too (right trigger
+      fast-forwards).
+    - **He comments** on what happens (fades, flashes, new places, button mashing, being stuck) through your Ollama server,
+      and looks at the screen if it has a vision model (like `qwen2.5vl:3b`). Set how chatty he is at the bottom of the list.
+    - **Pet XP for playing together:** 2 every 5 minutes you're actually playing, +5 for a new game, +5 at half an hour, 40 a
+      day at most (the same as the PC's Game Boy plugin).
+    - The emulator is mGBA (see `THIRD_PARTY.md`), run through JNA (`GbaCore.kt`, `GbaRomm.kt`, `GbaBuddy.kt`,
+      `GameBoyActivity.kt`).
   - **Coins and levels:** earn coins in the games, by tapping coins that drop on the stage, from a daily gift and by levelling up. Spend them in the **Shop** on food, hats and decorations.
   - It's saved on the phone, and shared with your PC if you turn that on (`Pet.kt`, `PetArt.kt`, `GameActivity.kt`, `ShopActivity.kt`).
 - **On the phone:**

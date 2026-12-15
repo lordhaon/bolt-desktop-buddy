@@ -144,6 +144,12 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".SettingsActivity" android:exported="false" android:label="Settings" />
         <activity
+            android:name=".GameBoyActivity"
+            android:exported="false"
+            android:label="Game Boy"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|screenLayout|uiMode|smallestScreenSize" />
+        <activity
             android:name=".GameActivity"
             android:exported="false"
             android:screenOrientation="portrait"

@@ -45,3 +45,16 @@ pixelfx is under the MIT License (full text in [`effects/LICENSE-pixelfx.txt`](e
 Parts of pixelfx adapt Sprite Fusion's open-source pixel art VFX (https://www.spritefusion.com/pixel-art-vfx),
 Copyright (c) 2026 Hugo Duprez, MIT License, as pixelfx's NOTICE.md says. Bolt doesn't use the Patch Pixel font, which isn't
 covered by pixelfx's MIT license.
+
+## mGBA: the phone's Game Boy
+
+The Game Boy on the phone runs **[mGBA](https://mgba.io)** by Vicki Pfau and its contributors, as its libretro core
+(`android/app/src/main/jniLibs/<abi>/libmgba_libretro.so`, unchanged builds from the
+[libretro buildbot](https://buildbot.libretro.com/nightly/android/latest/)). mGBA is under the
+[Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/); its source code is at
+[github.com/mgba-emu/mgba](https://github.com/mgba-emu/mgba) (libretro port in `src/platform/libretro`). Thank you!
+
+## JNA
+
+The phone calls the mGBA core through **[JNA](https://github.com/java-native-access/jna)** (Java Native Access), used
+under the Apache License 2.0.
