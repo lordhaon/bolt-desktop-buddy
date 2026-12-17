@@ -1,5 +1,6 @@
 """Close an app that's open, after asking. It's asked to close like pressing its X, so it can still offer to save."""
 import os
+import difflib
 import re
 import time
 
@@ -12,8 +13,8 @@ import win32process
 NAME = "Close apps"
 DESCRIPTION = "Closes an app that's open, after asking you. \"Force close\" ends one that's stuck."
 EXAMPLES = ["close Chrome", "quit Spotify", "force close Excel", "close the top one (after \"what's using my cpu\")", "what apps are open"]
-PATTERN = re.compile(r"^(?:please\s+|can you\s+|could you\s+)?(?:(force\s+(?:close|quit)|kill|end)|close|quit|exit)\s+(?:the\s+|my\s+)?(.+?)"
-                     r"(?:\s+(?:app|program|application|windows?))?(?:\s+please)?[.!?]*$|^(?:what(?:'s|s| is) open on (?:my|the) (?:pc|computer)|what apps (?:are|do i have) open|what apps are running)[.!?]*$", re.I)
+PATTERN = re.compile(r"^(?:please\s+|can you\s+|could you\s+)?(?:(force\s+(?:close|quit)|kill|end)|close|quit|exit)[,\s]+(?:the\s+|my\s+)?(.+?)"
+                     r"(?:\s+(?:app|program|application|windows?|tab))?(?:\s+(?:in|on)\s+(?:chrome|edge|firefox|brave|opera|vivaldi|the\s+browser))?(?:\s+please)?[.!?]*$|^(?:what(?:'s|s| is) open on (?:my|the) (?:pc|computer)|what apps (?:are|do i have) open|what apps are running)[.!?]*$", re.I)
 PRIORITY = 17
 FIRST = True                     # before Home Assistant's "close …", so wanted() only takes apps that really are open
 
@@ -96,7 +97,32 @@ def find(query, apps):
     for k, a in apps.items():
         if any(set(q) <= set(words(n)) for n in a["names"]):
             return k
+    if len(joined) >= 5:                                  # "jelly fin" for "Jellyfin Media Player"
+        for k, a in apps.items():
+            for n in a["names"]:
+                ws = words(n)
+                if any(w.startswith(joined) for w in ws) or "".join(ws).startswith(joined) or \
+                        any(difflib.SequenceMatcher(None, joined, w).ratio() >= 0.85 for w in ws if len(w) >= 5):
+                    return k
     return None
+
+
+_tabs = {}
+
+
+def find_tab(q):
+    """A browser tab called that (websites.py), remembered for a few seconds so wanted() and run() agree."""
+    hit = _tabs.get(q.lower())
+    if hit and time.time() - hit[0] < 10:
+        return hit[1]
+    try:
+        import websites
+        tab = websites.find_tab(q) if any(k in websites.BROWSER_EXES for k in open_apps()) else None
+    except Exception as e:
+        print("tabs:", e)
+        tab = None
+    _tabs[q.lower()] = (time.time(), tab)
+    return tab
 
 
 def _query(text, match, ctx):
@@ -111,7 +137,11 @@ def wanted(text, match, ctx):
     if not match.group(2):
         return True
     q = _query(text, match, ctx)
-    return bool(q) and (q != match.group(2) or find(q, open_apps()) is not None)
+    if not q:
+        return False
+    if q != match.group(2) or find(q, open_apps()) is not None:
+        return True
+    return not set(words(q)) <= VAGUE and find_tab(q) is not None
 
 
 def run(text, match, ctx):
@@ -121,6 +151,14 @@ def run(text, match, ctx):
         return "🪟 Open now: " + ", ".join(names[:20]) + "." if names else "🪟 Nothing with a window is open."
     q = _query(text, match, ctx)
     key = find(q, apps) if q else None
+    if not key and q:
+        tab = find_tab(q)
+        if tab:
+            import websites
+            where = {"chrome.exe": "Chrome", "msedge.exe": "Edge", "firefox.exe": "Firefox", "brave.exe": "Brave"}.get(tab["browser"], "your browser")
+            name = re.sub(r"\s+[-–—]\s+(?:Google Chrome|Microsoft Edge|Mozilla Firefox|Brave)$", "", tab["name"])
+            _tabs.pop(q.lower(), None)
+            return ctx.confirm(f"🌐 Close the {name} tab in {where}?", lambda: (websites.close_tab(tab), f"🌐 Closed the {name} tab.")[1])
     if not key:
         return f"I only close apps that have a window open, and I can't see {q} there." if q else None
     a, force = apps[key], bool(match.group(1)) and not key.startswith("frame:") and key != "explorer.exe"

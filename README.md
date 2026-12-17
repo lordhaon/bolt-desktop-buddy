@@ -266,6 +266,18 @@ Apps come from the Windows Start menu (`Get-StartApps`), so Store apps and Steam
 are included. Short names work too ("calc", "vs code", "explorer"); edit `ALIASES` in `apps.py` to add more.
 Grabbing him mid-flight cancels the mission.
 
+### Websites and browser tabs
+- "open Jellyfin in Chrome", "in Chrome, open YouTube" or "go to github" opens the site. If its tab is already open, he switches to it.
+- "close the Jellyfin tab" (or just "close Jellyfin" when no app by that name is open) asks first, then closes the tab.
+- Sites come from your bookmarks and history in Chrome, Edge, Brave, Vivaldi, Opera and Firefox. They're read on your PC
+  and never sent to the AI. You can also say an address: "open 192.168.1.5:8096 in Chrome".
+- Plain "open Jellyfin" opens the Jellyfin app if you have one; otherwise the site.
+
+### Names he hears right
+Bolt tells the speech-to-text the names of your apps and the sites you use most, so "Jellyfin" isn't heard as
+"jelly fin". Add your own with `"stt_words": ["CasaOS", "Jellyseerr"]` in `config.json`, or turn it off with
+`"stt_hotwords": false`.
+
 ## Hopping between monitors
 If you have more than one monitor, Bolt moves to a random other screen every ~12 minutes
 (`screen_hop_minutes`, 0 = off). He travels one of three ways, picked at random:

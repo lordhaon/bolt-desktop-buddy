@@ -145,6 +145,7 @@ class Listener(QObject):
         self.device = ""             # the mic that's open
         self.live_level = 0.0        # 0..1, how loud the mic is right now (Settings shows it)
         self._reopen = False
+        self.hotwords = ""           # names Whisper should expect: your apps and sites (hotwords.py)
         self.voice = None            # voice_id.VoiceID: only answer you, once it has learned your voice
         self.voice_on = False
         self.voice_strict = 0.35
@@ -451,7 +452,8 @@ class Listener(QObject):
             return json.loads(r.FinalResult()).get("text", "").strip()
         try:
             segs, _ = self.whisper.transcribe(audio, language="en", beam_size=1, vad_filter=False,
-                                              condition_on_previous_text=False, without_timestamps=True)
+                                              condition_on_previous_text=False, without_timestamps=True,
+                                              hotwords=self.hotwords or None)
             text = " ".join(s.text.strip() for s in segs if s.no_speech_prob < 0.7).strip()
         except Exception as e:
             print("transcribe failed:", e)

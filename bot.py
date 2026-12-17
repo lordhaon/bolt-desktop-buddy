@@ -404,6 +404,18 @@ OPEN_APP = re.compile(
     r"(open|launch|start|run|fire up|pull up)\s+(?:up\s+)?(?:the\s+|my\s+)?(.+?)"
     r"(?:\s+app)?(?:\s+for me)?(?:\s+please)?[.!?]*$", re.IGNORECASE)
 
+_VERBS = (r"(?:open|close|quit|exit|kill|launch|start|play|pause|resume|stop|go\s+to|switch\s+to|show(?:\s+me)?|turn\s+(?:on|off)"
+          r"|set|add|remind|email|reply|pilot|mute|unmute|lock|search|look\s+up|find|in\s+(?:chrome|edge|firefox|brave))")
+FILLER = re.compile(rf"^(?:(?:yes|yeah|yep|ok(?:ay)?|um+|uh+|er+|so|and|alright|all\s+right|right|hey)[,.!\s]+)+(?=(?:please\s+)?{_VERBS}\b)", re.I)
+VERB_COMMA = re.compile(rf"^((?:please\s+)?{_VERBS})\s*,\s*", re.I)
+
+
+def tidy_command(text):
+    """What speech-to-text adds around a command: "Yes, close, Jellyfin." -> "close Jellyfin." """
+    t = FILLER.sub("", text.strip())
+    return VERB_COMMA.sub(r"\1 ", t)
+
+
 # Sparks for random conversations. Add your own!
 CONVO_SEEDS = [
     "what pigeons are secretly planning", "a world where gravity takes Tuesdays off",
@@ -1538,6 +1550,11 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, Vo
                 "phrase it like 'remind me in 10 minutes to stretch' or use '/remind 10m stretch'. "
                 "Smart-home control and email are also handled by your app: if asked, suggest phrasing like "
                 "'turn off the kitchen light', 'what's the temperature outside' or 'check my email'. "
+                "You can't do things on the PC from this chat yourself: opening, closing or switching apps, windows or "
+                "browser tabs, sending messages and changing settings are done by your app's commands before you're asked. "
+                "So if the user asks for one of those and you're answering, it did NOT happen: never say you did it, are "
+                "doing it or will do it. Say plainly you couldn't, and suggest a phrasing your app understands, like "
+                "'close Jellyfin', 'open Jellyfin in Chrome', or 'pilot: …' for anything else on the PC. "
                 f"Your app also has these skills (they answer on their own when the user asks): "
                 f"{self.skill_mgr.summary() if hasattr(self, 'skill_mgr') else ''}. "
                 f"Current date and time: {datetime.now():%A, %B %d %Y, %I:%M %p}."
@@ -1787,6 +1804,16 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, Vo
     def on_apps_ready(self, apps):
         self.apps = apps
         self.note_watcher.apps = apps   # real app names for notifications
+        if self.cfg.get("stt_hotwords", True):
+            def work():                 # tell Whisper the names of your apps and sites (hotwords.py)
+                try:
+                    import hotwords
+                    import websites
+                    extra = [str(w) for w in (self.cfg.get("stt_words") or [])][:30]
+                    self.listener.hotwords = hotwords.build(self.cfg.get("name", "Bolt"), apps, websites.known_sites(), extra)
+                except Exception as e:
+                    print("hotwords:", e)
+            threading.Thread(target=work, daemon=True).start()
 
     def on_start_ready(self, rect):
         if rect:
@@ -2933,6 +2960,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, Vo
             self.chat.add("You", ("🎙️ " if voice else "") + text, "#6ec6ff")
         if text.startswith("/"):
             return self.command(text)
+        text = tidy_command(text)                          # "Yes, close, Jellyfin." -> "close Jellyfin."
         if not (skip_ha or skip_skills):
             self.earn_xp("chat")
             if KIND_WORDS.search(text):
