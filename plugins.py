@@ -255,6 +255,9 @@ class Plugins:
 
     def action(self, **ev):
         ev.setdefault("at", time.time())
+        import safety                                   # what he's done: Menu → Settings → Safety
+        safety.log_action(ev.get("kind") or ev.get("skill") or "action", ev.get("text") or ev.get("name") or ev.get("what") or "",
+                          ev.get("source", ""), reply=str(ev.get("reply", ""))[:200])
         self.tell("on_action", ev)
 
     def _deliver(self):

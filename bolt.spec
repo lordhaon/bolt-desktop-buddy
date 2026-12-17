@@ -21,7 +21,13 @@ for name in sorted(sys.stdlib_module_names - SKIP):
     if not name.startswith("_"):
         mods = collect_submodules(name, filter=lambda n: ".test" not in n and "idlelib" not in n)
         hidden += mods or [name]
-hidden += ["plugins", "plugin_settings", "connections", "secrets_store", "paths", "fx"]
+hidden += ["plugins", "plugin_settings", "connections", "secrets_store", "paths", "fx",
+           # loaded by built-in skills at runtime (email, pilot, calendar), so PyInstaller can't see them
+           "mail_send", "pilot", "safety", "ollama_install", "smtplib", "email.policy"]
+# Pilot uses Windows' UI Automation through comtypes; its wrapper is made at build time (build.ps1) and comes along
+import comtypes.client
+comtypes.client.GetModule("UIAutomationCore.dll")
+hidden += collect_submodules("comtypes")
 for pkg in ("vosk", "faster_whisper", "ctranslate2", "onnxruntime", "av", "tokenizers"):
     d, b, h = collect_all(pkg)
     datas += d

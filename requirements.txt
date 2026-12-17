@@ -13,3 +13,4 @@ faster-whisper
 PyAudio
 # building the installer
 pyinstaller>=6.11
+comtypes

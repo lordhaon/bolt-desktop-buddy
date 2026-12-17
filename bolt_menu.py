@@ -1522,6 +1522,33 @@ class FriendsPage(Page):
             self.bot.start_pair(ip, near.get("port") or f.get("port"))
 
 
+class ActionLog(QDialog):
+    """Menu → Settings → Safety → What he's done (safety.py)."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        import safety
+        self.setWindowTitle("What he's done")
+        self.resize(640, 460)
+        lay = QVBoxLayout(self)
+        self.list = QListWidget()
+        lay.addWidget(self.list)
+        lay.addLayout(row(button("Clear", lambda: (safety.clear_log(), self.fill())), None, button("Close", self.accept, True)))
+        self.fill()
+
+    def fill(self):
+        import safety
+        from datetime import datetime
+        self.list.clear()
+        items = safety.recent(500)
+        for a in items:
+            when = datetime.fromtimestamp(a.get("at", 0)).strftime("%a %d %b %H:%M")
+            src = f" ({a['source']})" if a.get("source") else ""
+            self.list.addItem(f"{when}  ·  {a.get('kind', '')}{src}: {a.get('what', '')}")
+        if not items:
+            self.list.addItem("Nothing yet.")
+
+
 class SettingsPage(Page):
     TITLE, ICON = "Settings", "⚙️"
     HELP = "Changes save as you make them."
@@ -1558,7 +1585,33 @@ class SettingsPage(Page):
         lay.addWidget(self.mic_bar)
         lay.addWidget(self.mic_note)
         self.mic_timer = QTimer(self, interval=80, timeout=self.show_level)
+        self.vid = setting(lay, "Only answer my voice", "Voice ID: not the TV, a video or someone else",
+                           Switch("Only answer my voice", bool(bot.listener.voice_on)))
+        self.vid.toggled.connect(self.set_vid)
+        self.vid_strict = QComboBox()
+        for key, text in (("relaxed", "relaxed"), ("normal", "normal"), ("strict", "strict")):
+            self.vid_strict.addItem(text, key)
+        self.vid_strict.setCurrentIndex(max(0, self.vid_strict.findData(bot.cfg.get("voice_id_strict", "normal"))))
+        self.vid_strict.activated.connect(lambda _: bot.set_voice_id_strict(self.vid_strict.currentData()))
+        self.vid_learn = button("Learn my voice", bot.learn_voice, True, "Read three short sentences out loud")
+        self.vid_forget = button("Forget my voice", self.forget_vid, tip="Delete your voiceprint from this PC")
+        self.vid_note = label(name="help")
+        setting(lay, "How strict", "Strict: fewer strangers get through. Relaxed: if he misses you sometimes.", [self.vid_strict])
+        lay.addLayout(row(self.vid_learn, self.vid_forget, None))
+        lay.addWidget(self.vid_note)
+        bot._voice_id_page = self.show_vid
+        self.show_vid()
         left.addWidget(talk)
+
+        safe, lay = card("Safety")
+        self.redact = setting(lay, "Hide secrets from AIs online", "Card numbers, codes, passwords and keys are swapped for "
+                              "\"[hidden]\" before your words go to an AI on the internet",
+                              Switch("Hide secrets from AIs online", bool(bot.cfg.get("safety_redact", True))))
+        self.redact.toggled.connect(lambda on: self.set_keep("safety_redact", bool(on)))
+        setting(lay, "What he's done", "Every skill, routine, email, Telegram message and pilot click, newest first",
+                button("Show…", lambda: ActionLog(self).exec()))
+        lay.addWidget(label("He asks \"yes?\" before anything that sends, buys, deletes or shuts down.", "help"))
+        left.addWidget(safe)
 
         more, lay = card("More settings")
         for text, fn, about in (("Connections…", bot.open_connections, "Home Assistant and email"),
@@ -1615,6 +1668,27 @@ class SettingsPage(Page):
     def set_keep(self, key, v):
         self.bot.cfg[key] = v
         self.bot.skill_mgr.save_config(self.bot.cfg)
+
+    def set_vid(self, on):
+        self.bot.set_voice_id(bool(on))
+        self.show_vid()
+
+    def forget_vid(self):
+        if QMessageBox.question(self, "Forget my voice", "Delete your voiceprint? He'll answer anyone who says his name "
+                                "again, until you teach him your voice.") == QMessageBox.Yes:
+            self.bot.forget_voice()
+
+    def show_vid(self):
+        state, text = self.bot.voice_id_state()
+        self.vid.blockSignals(True)
+        self.vid.setChecked(state == "on")
+        self.vid.blockSignals(False)
+        self.vid.setEnabled(state != "learning")
+        self.vid_learn.setEnabled(state != "learning")
+        self.vid_learn.setText("Learn it again" if state in ("on", "off") else "Learn my voice")
+        self.vid_forget.setVisible(state in ("on", "off"))
+        self.vid_strict.setEnabled(state == "on")
+        self.vid_note.setText(text)
 
     def fill_mics(self):
         import listen

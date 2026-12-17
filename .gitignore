@@ -36,3 +36,6 @@ android/.idea/
 Thumbs.db
 desktop.ini
 tests/shots/
+
+# what Bolt has done (safety.py), when run from source
+actions.jsonl

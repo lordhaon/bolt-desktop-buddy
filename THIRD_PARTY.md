@@ -58,3 +58,15 @@ The Game Boy on the phone runs **[mGBA](https://mgba.io)** by Vicki Pfau and its
 
 The phone calls the mGBA core through **[JNA](https://github.com/java-native-access/jna)** (Java Native Access), used
 under the Apache License 2.0.
+
+## Voice ID model
+
+Voice ID (`voice_id.py`) downloads the **WeSpeaker** ResNet34 speaker model (`wespeaker_en_voxceleb_resnet34_LM`), trained
+on VoxCeleb by the [WeSpeaker](https://github.com/wenet-e2e/wespeaker) team (Apache-2.0), as converted to ONNX in the
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) model releases. It isn't bundled: it's fetched when you first teach
+Bolt your voice, and checked against its SHA-256.
+
+## comtypes
+
+Pilot (`pilot.py`) talks to Windows' UI Automation through [comtypes](https://github.com/enthought/comtypes) (MIT).
+

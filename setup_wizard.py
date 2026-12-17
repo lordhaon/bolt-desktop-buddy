@@ -104,6 +104,8 @@ class _Relay(QObject):
     tested = Signal(bool, str)
     progress = Signal(float, str)
     downloaded = Signal(bool, str)
+    ai_progress = Signal(float, str)
+    ai_done = Signal(bool, str, str)
 
 
 class SetupWizard(QDialog):
@@ -120,6 +122,9 @@ class SetupWizard(QDialog):
         self.relay.tested.connect(self._tested)
         self.relay.progress.connect(self._dl_progress)
         self.relay.downloaded.connect(self._dl_done)
+        self.relay.ai_progress.connect(lambda f, t: self._say_test(True, t))
+        self.relay.ai_done.connect(self._ai_done)
+        self.cancel_ai = threading.Event()
         self.cancel_dl = threading.Event()
         self.downloading = False
         self.result_cfg = None
@@ -231,8 +236,15 @@ class SetupWizard(QDialog):
         self.o_model.setCurrentText(self.cfg.get("ollama_model") or "qwen2.5:3b")
         row.addWidget(self.o_model, 1)
         pl.addLayout(row)
-        tip = QLabel("Don't have Ollama? It's free: install it from <a style='color:#6ec6ff' href='https://ollama.com'>"
-                     "ollama.com</a>, then run <b>ollama pull qwen2.5:3b</b> and click Find Ollama.")
+        import ollama_install
+        model, size = ollama_install.pick_model()
+        self.o_install = QPushButton(f"⬇  Install a free AI on this PC ({model}, {size})")
+        self.o_install.setToolTip("Downloads Ollama from ollama.com, checks it's signed by Ollama, installs it just for you "
+                                  "and downloads an AI model sized for this PC. Everything you say stays on this PC.")
+        self.o_install.clicked.connect(self._install_ai)
+        pl.addWidget(self.o_install)
+        tip = QLabel("No Ollama yet? The button above does it all, or install it yourself from "
+                     "<a style='color:#6ec6ff' href='https://ollama.com'>ollama.com</a> and click Find Ollama.")
         tip.setOpenExternalLinks(True)
         tip.setWordWrap(True)
         tip.setObjectName("sub")
@@ -404,6 +416,43 @@ class SetupWizard(QDialog):
             self.test_msg.setStyleSheet(self.test_msg.styleSheet())
             return False
         return True
+
+    def _install_ai(self):
+        import ollama_install
+        if self.o_install.text().startswith("✋"):
+            self.cancel_ai.set()
+            return
+        model, size = ollama_install.pick_model()
+        if QMessageBox.question(self, "Install a free AI", f"Install Ollama and the {model} model ({size}) on this PC?\n\n"
+                                "Ollama comes from ollama.com and is only run if Windows confirms it's signed by Ollama. "
+                                "It installs for you only (no admin). The AI then runs on this PC, so nothing you "
+                                "ask it leaves your computer.") != QMessageBox.Yes:
+            return
+        self.cancel_ai.clear()
+        self.o_install.setText("✋  Stop installing")
+
+        def work():
+            try:
+                url, m = ollama_install.install(lambda f, t: self.relay.ai_progress.emit(f, f"{int(f * 100)}%  {t}"),
+                                                self.cancel_ai, model)
+                self.relay.ai_done.emit(True, url, m)
+            except ollama_install.Cancelled:
+                self.relay.ai_done.emit(False, "", "Stopped. Press the button again to carry on where it left off.")
+            except Exception as e:
+                self.relay.ai_done.emit(False, "", f"Couldn't install the AI: {e}")
+        threading.Thread(target=work, daemon=True).start()
+
+    def _ai_done(self, ok, url, text):
+        import ollama_install
+        model, size = ollama_install.pick_model()
+        self.o_install.setText(f"⬇  Install a free AI on this PC ({model}, {size})")
+        if not ok:
+            return self._say_test(False, text)
+        self.o_url.setText(url)
+        self.o_model.clear()
+        self.o_model.addItems(ollama_install.models(url) or [text])
+        self.o_model.setCurrentText(text)
+        self._say_test(True, f"🎉 Your AI is ready: {text}, running on this PC. Press Next.")
 
     def _find(self):
         self.o_find.setEnabled(False)

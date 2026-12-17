@@ -40,6 +40,13 @@ MAIL_HELP = (
     "so they may not work. Bolt only reads: he never marks mail as read, moves or deletes it.")
 
 
+TG_HELP = (
+    "1. In Telegram, message <b>@BotFather</b>, send <b>/newbot</b>, pick a name, and copy the token it gives you.<br>"
+    "2. Paste it above, tick the box and Save.<br>3. Send your new bot the code. Anyone else who finds your bot is "
+    "ignored. Text and voice notes both work, and I ask \"yes?\" before anything risky. Messages go through Telegram's "
+    "servers, like any Telegram chat. The token stays in Windows Credential Manager.")
+
+
 class _Relay(QObject):
     result = Signal(object, bool, str)
 
@@ -47,7 +54,7 @@ class _Relay(QObject):
 class ConnectionsWindow(QDialog):
     saved = Signal(dict)
 
-    def __init__(self, cfg, parent=None, plugins=()):
+    def __init__(self, cfg, parent=None, plugins=(), telegram=None):
         super().__init__(parent)
         self.setWindowTitle("Connections")
         self.setStyleSheet(STYLE)
@@ -58,6 +65,9 @@ class ConnectionsWindow(QDialog):
         tabs = QTabWidget()
         tabs.addTab(self._ha_tab(cfg), "Home Assistant")
         tabs.addTab(self._mail_tab(cfg), "Email")
+        self.tg = telegram
+        if telegram is not None:
+            tabs.addTab(self._tg_tab(cfg, telegram), "Telegram")
         self.tabs, self.forms = tabs, []
         for sk, ctx in plugins:                        # the ones with settings
             try:
@@ -87,6 +97,42 @@ class ConnectionsWindow(QDialog):
         has = bool(get_secret(name))
         f.setPlaceholderText("saved (leave blank to keep)" if has else "")
         return f
+
+    def _tg_tab(self, cfg, info):
+        w = QWidget(objectName="tab")
+        form = QFormLayout(w)
+        self.tg_on = QCheckBox("Talk to me on Telegram")
+        self.tg_on.setChecked(bool(cfg.get("telegram_enabled")))
+        self.tg_token = self._secret_field("telegram_token")
+        self.tg_result = QLabel(info.get("status") or "")
+        self.tg_result.setWordWrap(True)
+        test = QPushButton("Test token")
+        test.clicked.connect(self.test_tg)
+        if info.get("paired"):
+            where = QLabel(f"✅ Linked to {info['paired']}'s chat. Only that chat can talk to me.")
+            unpair = QPushButton("Unlink")
+            unpair.clicked.connect(lambda: (info["unpair"](), where.setText("Unlinked. Save, then send the new code to your bot.")))
+        else:
+            where = QLabel(f"Then send your bot this code from your Telegram: <b>/start {info['code']}</b><br>"
+                           "That chat becomes the only one I listen to.")
+            unpair = None
+        where.setWordWrap(True)
+        help_ = QLabel(TG_HELP, objectName="help")
+        help_.setWordWrap(True)
+        form.addRow(self.tg_on)
+        form.addRow("Bot token", self.tg_token)
+        form.addRow(test, self.tg_result)
+        form.addRow(where)
+        if unpair:
+            form.addRow(unpair)
+        form.addRow(help_)
+        return w
+
+    def test_tg(self):
+        token = self.tg_token.text().strip() or get_secret("telegram_token")
+        if not token:
+            return self.relay.result.emit(self.tg_result, False, "Paste the token from @BotFather first.")
+        self._run(self.tg_result, lambda: self.tg["test"](token))
 
     def _ha_tab(self, cfg):
         w = QWidget(objectName="tab")
@@ -194,6 +240,11 @@ class ConnectionsWindow(QDialog):
             set_secret("ha_token", self.ha_token.text().strip())
         if self.mail_pass.text():
             set_secret("email_password", self.mail_pass.text().replace(" ", ""))   # app passwords are shown with spaces
+        extra = {}
+        if self.tg is not None:
+            if self.tg_token.text().strip():
+                set_secret("telegram_token", self.tg_token.text().strip())
+            extra["telegram_enabled"] = self.tg_on.isChecked()
         self.saved.emit({
             "ha_enabled": self.ha_on.isChecked(),
             "ha_url": self.ha_url.text().strip().rstrip("/"),
@@ -205,5 +256,6 @@ class ConnectionsWindow(QDialog):
             "email_user": self.mail_user.text().strip(),
             "email_minutes": self.mail_mins.value(),
             "email_announce": self.mail_announce.isChecked(),
+            **extra,
         })
         self.accept()

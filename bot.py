@@ -55,8 +55,11 @@ from delivery import SEND_TO, DeliveryMixin
 from sharing import SharingMixin
 from chats import ChatsMixin
 from todos import TodosMixin
+from voice_id_mixin import VoiceIDMixin
+from telegram_bot import TelegramMixin
 import notes as notelib
 import sync_core
+import safety
 import feelings
 from faces import face
 from asking import AskingMixin
@@ -123,6 +126,12 @@ DEFAULT_CONFIG = {
     "keep_listening": "asks",  # after answering you out loud, listen for your reply: "asks" (he asked something), "always" or "never"
     "keep_listening_secs": 12,
     "mic_device": "",          # part of the mic's name, "" = Windows default
+    "safety_redact": True,     # hide card numbers, codes, passwords and keys from an AI on the internet (safety.py)
+    "pilot_enabled": True,     # "pilot: …": he clicks and types on your PC for you (pilot.py), asking before anything risky
+    "telegram_enabled": False, # talk to him from Telegram (telegram_bot.py); the token is in Windows Credential Manager
+    "calendar_app": "",        # where "add … to my calendar" opens: "google" or "outlook" ("" = guess from your email)
+    "voice_id": False,         # only answer your voice (voice_id.py), once he's learned it ("learn my voice")
+    "voice_id_strict": "normal",   # relaxed, normal or strict
     "wake_sensitivity": 0.6,   # 0-1, higher = needs a clearer "hey <name>" (fewer false wakes)
     "ha_enabled": False,       # Home Assistant (set up from the menu: Connections…). The token lives in
     "ha_url": "",              #   Windows Credential Manager, not in this file.
@@ -211,9 +220,14 @@ def stream_chat(cfg, messages, on_token):
     """Stream a chat completion, calling on_token(text) for each piece."""
     provider = cfg["provider"]
     temp = cfg.get("_temperature")
+    messages, hidden = safety.redact_messages(cfg, messages)      # card numbers, codes, keys: not to an AI online
+    if hidden:
+        print(f"safety: hid {hidden} secret{'s' * (hidden != 1)} from the AI")
 
     if provider == "ollama":
         body = {"model": cfg["ollama_model"], "messages": messages, "stream": True}
+        if re.match(r"(?:qwen3|deepseek-r1|magistral)", cfg["ollama_model"] or ""):
+            body["think"] = False                          # a chat buddy should answer, not think out loud for a minute
         if temp is not None:
             body["options"] = {"temperature": temp}
         with _post(cfg["ollama_url"].rstrip("/") + "/api/chat", body, {}) as r:
@@ -1259,7 +1273,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, VoiceIDMixin, TelegramMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1354,6 +1368,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, As
         self.listener.trouble.connect(self.on_mic_trouble)
         self.listener.thinking.connect(self.on_listen_thinking)
         self.listener.heard.connect(self._heard)
+        self.init_voice_id(REMINDERS_PATH.with_name("voiceprint.json"))
         self.follow_n, self.last_spoken = 0, ""
         self.follow_timer = QTimer(self)
         self.follow_timer.timeout.connect(self.keep_listening)
@@ -1428,6 +1443,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, As
         self.init_pet()
         self.init_focus(REMINDERS_PATH.with_name("focus.json"))
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
+        self.init_telegram()
         self.init_calendar(get_secret, set_secret, save_config)
         self.init_routine_triggers(SKILL_DATA_DIR, idle_seconds)
         self.init_buddy_day(REMINDERS_PATH.parent, SKILL_DATA_DIR, idle_seconds, save_config)
@@ -1543,6 +1559,9 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, As
         mgr = getattr(self, "skill_mgr", None)             # (he can speak before his skills are loaded)
         if mgr and not mgr.plugins.saying:
             mgr.plugins.tell("on_say", text)
+        if getattr(self, "_tg", None) is not None and self.tg_capturing():
+            self.tg_capture(text)                          # answering a Telegram message: it goes there, not out loud
+            voice = False
         if voice:
             self.speak(text)
         if self.chat.isVisible():
@@ -1938,6 +1957,14 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, As
                 self.later(500, lambda: self.say(f"I pressed it, but it didn't open: {err}", 6))
             self.later(900, self.finish_task)
         self.fly_to_point(c.x(), c.y(), lambda: self.later(250, press), speed=12)
+
+    def pilot_open_app(self, name):
+        """Pilot (pilot.py) starting an app by name, quietly. True if there's one called that."""
+        app = applib.find_app(name, self.apps)
+        if app is None:
+            return False
+        applib.launch(app)
+        return True
 
     def open_app_dialog(self):
         name, ok = QInputDialog.getText(None, "Open an app", f"What should {self.cfg['name']} open?")
@@ -2875,6 +2902,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, As
         self.listener.stop()
         self.ha.stop()
         self.mail.stop()
+        self.tg.stop()
         self.link.stop()
         if self.server:
             self.server.shutdown()
@@ -2914,6 +2942,9 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, As
         if not (skip_ha or skip_skills) and self.skill_mgr.try_handle(text, voice, first=True):
             return                                         # your own routines and shortcuts come before anything else
         if not (skip_ha or skip_skills):
+            said = self.voice_id_command(text)             # "learn my voice" (voice_id_mixin.py), before "forget …"
+            if said is not None:
+                return self.say_logged(said, 8) if said else None
             said = self.memory_command(text) or self.todo_command(text)    # memories (chats.py), to-dos (todos.py)
             if said:
                 return self.say_logged(said, 8)
@@ -3122,6 +3153,8 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, As
 
     def on_reply(self, text):
         self.chat.end_stream()          # kept in the open tab (chats.py)
+        if getattr(self, "_tg", None) is not None and self.tg_capturing():
+            return self.tg_capture(text, final=True)
         if self.cfg.get("speak_chat", True):
             self.speak(text)
 
@@ -3413,7 +3446,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, As
         if self.connections_win and self.connections_win.isVisible():
             return themes.bring_to_front(self.connections_win)
         from skills import SkillContext
-        self.connections_win = ConnectionsWindow(self.cfg, plugins=[(s, SkillContext(self.skill_mgr, s, auto=True)) for s in self.skill_mgr.skills
+        self.connections_win = ConnectionsWindow(self.cfg, telegram=self.telegram_info(), plugins=[(s, SkillContext(self.skill_mgr, s, auto=True)) for s in self.skill_mgr.skills
                                                                     if s.settings and self.skill_mgr.enabled(s)])
         themes.track(self.connections_win)
         self.connections_win.saved.connect(self.save_connections)
@@ -3423,7 +3456,9 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, As
         self.cfg.update(vals)
         save_config(self.cfg)
         self.apply_connections()
-        bits = [n for n, on in (("Home Assistant", self.ha.ready()), ("email", self.mail.ready())) if on]
+        self.apply_telegram()
+        bits = [n for n, on in (("Home Assistant", self.ha.ready()), ("email", self.mail.ready()),
+                                ("Telegram", bool(self.cfg.get("telegram_enabled") and self.tg.token))) if on]
         self.say("Connected to " + " and ".join(bits) + "!" if bits else "Connections saved.", 4)
 
     def on_skill_reply(self, reply, text, voice):
@@ -3892,12 +3927,25 @@ def main():
     if args[:1] == ["--selftest"]:                 # packaging check: can everything load?
         out = []
         for mod in ("vosk", "faster_whisper", "ctranslate2", "onnxruntime", "av", "setup_wizard", "modeldl",
-                    "send_with_bolt", "win32cred", "truststore", "qrcode", "psutil"):
+                    "send_with_bolt", "win32cred", "truststore", "qrcode", "psutil", "safety", "mail_send", "smtplib",
+                    "telegram_bot", "ollama_install", "pilot", "comtypes"):
             try:
                 __import__(mod)
                 out.append(f"ok   {mod}")
             except Exception as e:
                 out.append(f"FAIL {mod}: {e}")
+        try:                                       # pilot: Windows' UI Automation answers
+            import pilot
+            out.append("ok   pilot" if pilot.Screen().uia.GetRootElement() is not None else "FAIL pilot: no desktop")
+        except Exception as e:
+            out.append(f"FAIL pilot: {e}")
+        try:                                       # voice ID: its sound features work (the model is downloaded later)
+            import numpy as np
+            import voice_id
+            f = voice_id.fbank(np.sin(np.arange(16000) * 0.2) * 3000)
+            out.append("ok   voice_id" if f.shape == (98, 80) else f"FAIL voice_id: {f.shape}")
+        except Exception as e:
+            out.append(f"FAIL voice_id: {e}")
         try:
             import secrets_store as ss
             ss.PREFIX = "BoltSelfTest:"

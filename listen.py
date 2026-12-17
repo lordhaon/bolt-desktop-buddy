@@ -2,7 +2,7 @@
 
 Vosk listens all the time for "hey <name>" / "okay <name>" using a tiny grammar (cheap on CPU).
 After the wake word we record until you stop talking, then Whisper (faster-whisper, base.en)
-turns it into text.
+turns it into text. With voice ID on (voice_id.py), a wake phrase or a reply only counts if it sounds like you.
 """
 import json
 import math
@@ -126,6 +126,8 @@ class Listener(QObject):
     heard = Signal(str)          # what you said ("" = nothing)
     using = Signal(str)          # the mic he switched to, after it changed (a headset plugged in, a new default)
     trouble = Signal(str)        # "silent": the mic sends nothing at all (blocked in Windows privacy, or muted)
+    stranger = Signal(float)     # voice ID: someone (or something) that isn't you said it, with how like you it sounded
+    grabbed = Signal(bytes)      # the audio asked for with grab() (b"" if you didn't say anything)
 
     def __init__(self, name="Bolt", mic="", sensitivity=0.6, is_busy=None):
         super().__init__()
@@ -143,6 +145,10 @@ class Listener(QObject):
         self.device = ""             # the mic that's open
         self.live_level = 0.0        # 0..1, how loud the mic is right now (Settings shows it)
         self._reopen = False
+        self.voice = None            # voice_id.VoiceID: only answer you, once it has learned your voice
+        self.voice_on = False
+        self.voice_strict = 0.35
+        self._grab = 0.0             # grab(): record this long for "Learn my voice", instead of listening for him
 
     # ---- control
     def start(self):
@@ -165,6 +171,23 @@ class Listener(QObject):
     def listen_now(self):
         """Skip the wake word (menu 'Listen now' / push to talk)."""
         self._force = True
+
+    def grab(self, secs=8.0):
+        """Record what you say next (for learning your voice) and hand it over with `grabbed`, without answering it."""
+        self._grab = float(secs)
+        if not (self.thread and self.thread.is_alive()):
+            self.start()
+
+    def _not_you(self, pcm):
+        """Voice ID says it wasn't you. (Off, not learned yet, or too short to tell: it's let through.)"""
+        v = self.voice
+        if not (self.voice_on and v is not None and v.learned):
+            return False
+        s = v.score(pcm)
+        if s is None or s >= self.voice_strict:
+            return False
+        self.stranger.emit(s)
+        return True
 
     def follow_up(self, secs):
         """He just said something: listen for your answer for a while, without the wake word. Quiet if there isn't one."""
@@ -315,6 +338,12 @@ class Listener(QObject):
             self.live_level = min(1.0, level / 3000)
             if self._grammar_dirty:
                 rec = self._make_rec(model)
+            if self._grab:
+                secs, self._grab = self._grab, 0.0
+                frames, started = self._capture(stream, max(noise, 150.0), time.time() + secs, False, limit=12)
+                self.grabbed.emit(b"".join(frames) if started else b"")
+                rec, utt = self._make_rec(model), []
+                continue
             follow, self._follow = self._follow, 0.0
             if follow and not self._force and self.enabled and not self.is_busy():
                 self.woke.emit(FOLLOW)
@@ -339,6 +368,9 @@ class Listener(QObject):
                 hit = self._wake_hit(json.loads(rec.Result()))
                 said = b"".join(utt)
                 utt = []
+                if hit and self._not_you(said):
+                    hit = None                                  # not your voice: the TV, a video, someone else
+                    rec = self._make_rec(model)
                 if hit:
                     phrase, more = hit
                     self.woke.emit(phrase)
@@ -347,14 +379,15 @@ class Listener(QObject):
                         self.thinking.emit()
                         self.heard.emit(text)
                     else:
-                        self._record(stream, noise)
+                        self._record(stream, noise, wake=said)
                     rec = self._make_rec(model)
             elif len(utt) > 150:
                 utt = utt[-150:]                                # never keep more than 15 s
 
-    def _record(self, stream, noise, follow=0.0):
+    def _record(self, stream, noise, follow=0.0, wake=None):
         """Record until you've stopped talking, then transcribe. With follow: wait that long for you to start, and shrug off
-        noises that weren't words."""
+        noises that weren't words (or someone else's voice). wake: the "Hey Bolt" audio before it, checked along with it
+        by voice ID (None and no follow: you pressed Listen now, so it's you)."""
         until = time.time() + (follow or 6)
         while True:
             frames, started = self._capture(stream, noise, until, bool(follow))
@@ -363,14 +396,21 @@ class Listener(QObject):
                 return self.heard.emit("")
             if not follow:
                 self.thinking.emit()
-            text = self._transcribe(b"".join(frames))
+            pcm = b"".join(frames)
+            if (follow or wake is not None) and self._not_you((wake or b"") + pcm):
+                if follow and not self._stop.is_set() and time.time() < until:
+                    continue                                    # someone else talking: keep waiting for you
+                if follow:
+                    self.thinking.emit()
+                return self.heard.emit("")
+            text = self._transcribe(pcm)
             if text or not follow or self._stop.is_set() or time.time() > until:
                 if follow:
                     self.thinking.emit()
                 return self.heard.emit(text)
 
-    def _capture(self, stream, noise, until, follow):
-        """Audio until you've stopped talking, and whether you started before `until`."""
+    def _capture(self, stream, noise, until, follow, limit=15):
+        """Audio until you've stopped talking (or `limit` seconds), and whether you started before `until`."""
         thresh = max(noise * 2.8, 350.0)
         frames, started, quiet, t0 = [], False, 0, 0.0
         while not self._stop.is_set():
@@ -389,7 +429,7 @@ class Listener(QObject):
                 if not self.enabled or self._force or self.is_busy():      # he's talking again, or you pressed Listen now
                     return frames, False
                 del frames[:-5]                                          # a bit of what came just before you spoke
-            if (not started and time.time() > until) or (started and (quiet >= 9 or time.time() - t0 > 15)):
+            if (not started and time.time() > until) or (started and (quiet >= 9 or time.time() - t0 > limit)):
                 break
         return frames, started
 

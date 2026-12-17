@@ -179,6 +179,16 @@ Each line is ready in about 0.2 s, works offline, and needs no installs.
 - For a more natural neural voice, download Piper (piper.exe plus a `.onnx` voice), then set
   `"voice_engine": "piper"`, `piper_exe` and `piper_model`.
 
+## A free AI on your PC
+**Menu → Settings → Setup… → Ollama → Install a free AI on this PC** does it all in one go:
+- It downloads Ollama from ollama.com, and only runs it if Windows confirms it's signed by Ollama.
+- It installs Ollama just for you, with no admin needed.
+- It downloads a model sized for your PC's memory: `qwen3.5:0.8b` under 8 GB, `qwen3.5:2b` under 16 GB, and `qwen3.5:4b`
+  above that.
+
+Then everything you ask stays on your PC, for free. You can stop the install part way and carry on later
+(`ollama_install.py`). Already have Ollama, or have it on another computer at home? **Find Ollama** looks for it.
+
 ## Talking to him (voice input)
 Say **"Hey Bolt"**, **"Okay Bolt"** or **"Hi Bolt"** (it uses whatever name you gave him). He plays a rising chime,
 pulls out a microphone, and blue sound bars bounce as you talk. When you stop, he thinks for a second
@@ -200,6 +210,23 @@ pulls out a microphone, and blue sound bars bounce as you talk. When you stop, h
 Everything runs offline on your PC. [Vosk](https://alphacephei.com/vosk/) (small English model) listens for the wake word,
 and Whisper `base.en` (faster-whisper, CPU) writes down what you said. Both models live in `models/` (about 210 MB;
 `%APPDATA%\Bolt\models` when installed, downloaded by the setup wizard), and nothing you say leaves the computer.
+
+### Voice ID: he only answers you
+Teach him your voice and he ignores everyone else: the TV, a video, a coworker, a voice note someone plays.
+- Say **"learn my voice"**, or press **Learn my voice** in **Menu → Settings → Microphone**. He shows you three short
+  sentences, one at a time, to read out loud. The first time, he downloads a 27 MB voice model.
+- After that, a "Hey Bolt" in someone else's voice is ignored. So is a reply while he's waiting for your answer. Settings
+  shows how many voices he has ignored.
+- **How strict** (Settings): *strict* lets fewer other people through. *Relaxed* is for when he sometimes misses you, for
+  example on a different mic from the one you used to teach him (`voice_id_strict` in config).
+- Say **"voice ID off"** or **"listen to everyone"** to pause it, and **"only listen to me"** to turn it back on. Say
+  **"forget my voice"** to delete your voiceprint.
+- **Talk**, 🎙 and `/listen` skip the check: you pressed the button, so it's you. A "Hey Bolt" too short to tell is let
+  through, and then what you say after it is checked.
+- How it works (`voice_id.py`): the [WeSpeaker](https://github.com/wenet-e2e/wespeaker) ResNet34 model (from the
+  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) model releases, checked by its SHA-256) turns your voice into 256
+  numbers that describe how it sounds, not what you said. Only that voiceprint is kept (`voiceprint.json` in Bolt's data
+  folder). No recordings are saved, and nothing leaves your PC.
 
 ## Tricks
 Ask out loud ("Hey Bolt, do a backflip"), type it in the chat, use `/trick <name>`, or use **Menu** → **Play**.
@@ -413,8 +440,63 @@ Same window, *Email* tab. Pick your provider, then enter your address and an **a
 - He checks every 5 minutes (adjustable) and announces new mail: "📧 New email from Mom: Dinner Sunday?" Mail you've
   already read on your phone isn't announced, and the first check never reads out your whole inbox.
 - Ask "check my email", "any new emails?" or `/email` for the unread count and the latest senders.
-- He only reads: nothing is marked as read, moved or deleted.
+- He doesn't mark anything as read, move it or delete it.
 - Outlook.com / Hotmail accounts usually refuse password logins over IMAP (Microsoft requires OAuth), so those may not work.
+
+### Reading, replying and writing email
+- **Read:** "read my latest email", "read the email from Sam", "what did Sam email me about", or "summarize my last email"
+  (with a chat AI).
+- **Reply:** "reply to Sam saying I'll be there at 3" sends your words as they are. "Write a reply to Sam saying yes, and
+  thanks" or "reply to Sam about moving it to Friday" has the AI write it.
+- **New email:** "email Sam saying the files are ready", or "write an email to Alex about moving our meeting". He finds
+  the address in the mail you've had from them (or sent them), or you can say the address.
+- Every email he writes is saved in your **Drafts** first, so you can see it on your phone too. Then he shows it and
+  asks **"Send it now?"**. Nothing is sent without your "yes", and routines only make drafts.
+- What he sends is listed in **Settings → Safety → What he's done** (`skills/email.py`, `mail_send.py`).
+
+### Adding to your calendar
+"add dentist to my calendar tomorrow at 3pm", "put lunch with Sam on my calendar friday at 12:30 for 90 minutes" or
+"schedule a meeting with Alex on monday at 10am". He opens **Google Calendar** (or **Outlook**, if your email is Outlook,
+or set `calendar_app`) with the event filled in, and you press **Save**. No sign-in or Google project is needed, and
+nothing is added until you save it (`skills/calendar_add.py`). Reading your calendar uses the links in **Menu → Calendar**.
+
+## Telegram: talk to him from anywhere
+Text or send a voice note to your own Telegram bot, and Bolt answers from your PC: questions, reminders, to-dos, lists,
+email, your skills.
+1. In Telegram, message **@BotFather**, send `/newbot`, pick a name, and copy the token.
+2. **Menu → Settings → Connections → Telegram**: paste the token, tick **Talk to me on Telegram**, and Save.
+3. Send your bot the code shown there (`/start 123456`). That chat is now the only one he listens to. Anyone else who
+   finds your bot is ignored, and that's written in the Safety log. **Unlink** there to change chats.
+- Voice notes are turned into text on your PC (Whisper, the same model as "Hey Bolt"), and he replies with what he heard.
+- Questions that need a "yes" (sending an email, clearing a list) are asked in the chat, and you answer there.
+- He doesn't talk out loud at home while he's answering Telegram, and Pilot can't be started from there.
+- The token is kept in Windows Credential Manager. Bolt asks Telegram for new messages, so nothing on your PC is opened
+  to the internet. Your messages go through Telegram's servers, like any Telegram chat (`telegram_bot.py`).
+
+## Pilot: he uses your PC for you
+Say or type **"pilot: open Calculator and add 12 and 30"**, or "pilot: in Notepad, write a shopping list", and a red
+dart flies to each button and clicks it while you watch.
+- He works on the window you're using (never his own), reuses windows and browser tabs that are already open, and can
+  open apps, switch windows, type, press keys and scroll.
+- **Press Esc twice, or move your mouse, and he stops at once.**
+- Before anything that sends, posts, buys, deletes, installs, closes or shuts down, he stops and asks **"yes?"**.
+- He never types into password boxes, or types anything that looks like a password, code or card number. He asks you
+  to do those bits.
+- At most 30 steps, and every step is in the Safety log. It can't be started from your phone, Telegram or a routine.
+- How it works (`pilot.py`): Windows' accessibility interface (UI Automation, the one screen readers use) lists the
+  buttons, boxes and links in the window. The AI picks one step at a time, and Bolt does it with the real mouse and
+  keyboard. The AI sees those controls' names and contents, so with an AI on the internet they go there, with secrets
+  hidden. A bigger AI does much better than a small local one. Turn it off with `"pilot_enabled": false`.
+
+## Safety
+**Menu → Settings → Safety** (`safety.py`):
+- **Hide secrets from AIs online** (on by default): card numbers, one-time codes, passwords, API keys and tokens, ID
+  numbers and private keys are swapped for "[… hidden]" before your words go to OpenAI, Claude or any AI on the internet.
+  An AI on this PC or your home network sees what you typed.
+- **He asks "yes?" first** before anything that sends, buys, deletes or shuts down: email, Pilot, closing apps, clearing
+  lists, deleting routines.
+- **What he's done**: every skill, routine, reminder, email sent, Telegram message and Pilot step, newest first, with
+  secrets hidden (`actions.jsonl` in Bolt's data folder, the last 2000 kept).
 
 The Home Assistant token and the email password are stored in **Windows Credential Manager**
 (entries named `TaskbarBot:…`), not in `config.json`.
