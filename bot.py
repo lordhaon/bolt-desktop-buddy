@@ -57,6 +57,7 @@ from chats import ChatsMixin
 from todos import TodosMixin
 from voice_id_mixin import VoiceIDMixin
 from telegram_bot import TelegramMixin
+from discord_bot import DiscordMixin
 import notes as notelib
 import sync_core
 import safety
@@ -128,6 +129,7 @@ DEFAULT_CONFIG = {
     "mic_device": "",          # part of the mic's name, "" = Windows default
     "safety_redact": True,     # hide card numbers, codes, passwords and keys from an AI on the internet (safety.py)
     "pilot_enabled": True,     # "pilot: …": he clicks and types on your PC for you (pilot.py), asking before anything risky
+    "discord_enabled": False,  # talk to him in Discord DMs (discord_bot.py); the token is in Windows Credential Manager
     "telegram_enabled": False, # talk to him from Telegram (telegram_bot.py); the token is in Windows Credential Manager
     "calendar_app": "",        # where "add … to my calendar" opens: "google" or "outlook" ("" = guess from your email)
     "voice_id": False,         # only answer your voice (voice_id.py), once he's learned it ("learn my voice")
@@ -1285,7 +1287,7 @@ def idle_seconds():
         return 0.0
 
 
-class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, VoiceIDMixin, TelegramMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
+class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, VoiceIDMixin, TelegramMixin, DiscordMixin, AskingMixin, CalendarMixin, PetMixin, StepMixin, FocusMixin, RoutineTriggersMixin, TrickMixin, ScareMixin, QWidget):
     def __init__(self, entrance=False, updated=False):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -1456,6 +1458,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, Vo
         self.init_focus(REMINDERS_PATH.with_name("focus.json"))
         self.init_asking(self.link, REMINDERS_PATH.with_name("file_requests.json"))
         self.init_telegram()
+        self.init_discord()
         self.init_calendar(get_secret, set_secret, save_config)
         self.init_routine_triggers(SKILL_DATA_DIR, idle_seconds)
         self.init_buddy_day(REMINDERS_PATH.parent, SKILL_DATA_DIR, idle_seconds, save_config)
@@ -2930,6 +2933,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, Vo
         self.ha.stop()
         self.mail.stop()
         self.tg.stop()
+        self.dc.stop()
         self.link.stop()
         if self.server:
             self.server.shutdown()
@@ -3474,7 +3478,7 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, Vo
         if self.connections_win and self.connections_win.isVisible():
             return themes.bring_to_front(self.connections_win)
         from skills import SkillContext
-        self.connections_win = ConnectionsWindow(self.cfg, telegram=self.telegram_info(), plugins=[(s, SkillContext(self.skill_mgr, s, auto=True)) for s in self.skill_mgr.skills
+        self.connections_win = ConnectionsWindow(self.cfg, telegram=self.telegram_info(), discord=self.discord_info(), plugins=[(s, SkillContext(self.skill_mgr, s, auto=True)) for s in self.skill_mgr.skills
                                                                     if s.settings and self.skill_mgr.enabled(s)])
         themes.track(self.connections_win)
         self.connections_win.saved.connect(self.save_connections)
@@ -3485,8 +3489,10 @@ class Bot(BuddyDayMixin, DeliveryMixin, SharingMixin, ChatsMixin, TodosMixin, Vo
         save_config(self.cfg)
         self.apply_connections()
         self.apply_telegram()
+        self.apply_discord()
         bits = [n for n, on in (("Home Assistant", self.ha.ready()), ("email", self.mail.ready()),
-                                ("Telegram", bool(self.cfg.get("telegram_enabled") and self.tg.token))) if on]
+                                ("Telegram", bool(self.cfg.get("telegram_enabled") and self.tg.token)),
+                                ("Discord", bool(self.cfg.get("discord_enabled") and self.dc.token))) if on]
         self.say("Connected to " + " and ".join(bits) + "!" if bits else "Connections saved.", 4)
 
     def on_skill_reply(self, reply, text, voice):
@@ -3956,7 +3962,7 @@ def main():
         out = []
         for mod in ("vosk", "faster_whisper", "ctranslate2", "onnxruntime", "av", "setup_wizard", "modeldl",
                     "send_with_bolt", "win32cred", "truststore", "qrcode", "psutil", "safety", "mail_send", "smtplib",
-                    "telegram_bot", "ollama_install", "pilot", "comtypes"):
+                    "telegram_bot", "discord_bot", "ollama_install", "pilot", "comtypes"):
             try:
                 __import__(mod)
                 out.append(f"ok   {mod}")

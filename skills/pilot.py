@@ -1,7 +1,7 @@
 """Pilot: "pilot: open Calculator and add 12 and 30". A red pointer clicks through it on your PC (pilot.py at the top level).
 
 Esc twice or moving your mouse stops it. He asks "yes?" before anything that sends, buys, deletes or shuts down. Not from
-your phone or Telegram, and not from routines.
+your phone, Telegram or Discord, and not from routines.
 """
 import re
 

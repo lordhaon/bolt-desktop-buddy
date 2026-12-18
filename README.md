@@ -485,6 +485,19 @@ email, your skills.
 - The token is kept in Windows Credential Manager. Bolt asks Telegram for new messages, so nothing on your PC is opened
   to the internet. Your messages go through Telegram's servers, like any Telegram chat (`telegram_bot.py`).
 
+## Discord: talk to him in a DM
+The same as Telegram, but in a private Discord message (DM) to your own Discord bot.
+1. At **discord.com/developers/applications** press **New Application**, name it, open **Bot**, press **Reset Token**
+   and copy it. No "Privileged Gateway Intents" are needed.
+2. **Menu → Settings → Connections → Discord**: paste the token, tick **Talk to me on Discord**, press **Test token**,
+   then **Add to my server** and pick a server you're in. (Discord only lets a bot DM people it shares a server with.)
+3. Save. In Discord, click your bot in that server's member list, press **Message**, and send it the code shown in Bolt.
+   You're now the only one he listens to. Messages in servers, and DMs from anyone else, are ignored and logged.
+- Voice messages work (turned into text on your PC), "yes?" questions are asked in the DM, and Pilot can't be started
+  from Discord.
+- The token is kept in Windows Credential Manager. Bolt connects out to Discord, so nothing on your PC is opened to the
+  internet. Your messages go through Discord's servers, like any DM (`discord_bot.py`).
+
 ## Pilot: he uses your PC for you
 Say or type **"pilot: open Calculator and add 12 and 30"**, or "pilot: in Notepad, write a shopping list", and a red
 dart flies to each button and clicks it while you watch.

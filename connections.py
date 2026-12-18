@@ -47,6 +47,14 @@ TG_HELP = (
     "servers, like any Telegram chat. The token stays in Windows Credential Manager.")
 
 
+DC_HELP = (
+    "1. At <b>discord.com/developers/applications</b> press <b>New Application</b>, name it, open <b>Bot</b>, press "
+    "<b>Reset Token</b> and copy it.<br>2. Paste it above, tick the box, press <b>Test token</b>, then <b>Add to my server</b> "
+    "and pick a server you're in.<br>3. Save. In Discord, click your bot in that server's member list, <b>Message</b>, and "
+    "send it the code. Only you can talk to me; servers and anyone else are ignored. Text and voice messages both work. "
+    "Messages go through Discord's servers, like any DM. The token stays in Windows Credential Manager.")
+
+
 class _Relay(QObject):
     result = Signal(object, bool, str)
 
@@ -54,7 +62,7 @@ class _Relay(QObject):
 class ConnectionsWindow(QDialog):
     saved = Signal(dict)
 
-    def __init__(self, cfg, parent=None, plugins=(), telegram=None):
+    def __init__(self, cfg, parent=None, plugins=(), telegram=None, discord=None):
         super().__init__(parent)
         self.setWindowTitle("Connections")
         self.setStyleSheet(STYLE)
@@ -68,6 +76,9 @@ class ConnectionsWindow(QDialog):
         self.tg = telegram
         if telegram is not None:
             tabs.addTab(self._tg_tab(cfg, telegram), "Telegram")
+        self.dc = discord
+        if discord is not None:
+            tabs.addTab(self._dc_tab(cfg, discord), "Discord")
         self.tabs, self.forms = tabs, []
         for sk, ctx in plugins:                        # the ones with settings
             try:
@@ -127,6 +138,47 @@ class ConnectionsWindow(QDialog):
             form.addRow(unpair)
         form.addRow(help_)
         return w
+
+    def _dc_tab(self, cfg, info):
+        w = QWidget(objectName="tab")
+        form = QFormLayout(w)
+        self.dc_on = QCheckBox("Talk to me on Discord")
+        self.dc_on.setChecked(bool(cfg.get("discord_enabled")))
+        self.dc_token = self._secret_field("discord_token")
+        self.dc_result = QLabel(info.get("status") or "")
+        self.dc_result.setWordWrap(True)
+        test = QPushButton("Test token")
+        test.clicked.connect(self.test_dc)
+        self.dc_invite = QPushButton("Add to my server")
+        self.dc_invite.setEnabled(bool(info["invite"]()))
+        self.relay.result.connect(lambda label, ok, msg: label is self.dc_result and self.dc_invite.setEnabled(bool(info["invite"]())))
+        self.dc_invite.clicked.connect(lambda: info["invite"]() and __import__("webbrowser").open(info["invite"]()))
+        if info.get("paired"):
+            where = QLabel(f"✅ Linked to {info['paired']}. Only they can talk to me.")
+            unpair = QPushButton("Unlink")
+            unpair.clicked.connect(lambda: (info["unpair"](), where.setText("Unlinked. Save, then send the new code to your bot.")))
+        else:
+            where = QLabel(f"Then send your bot this code in a Discord DM: <b>{info['code']}</b><br>"
+                           "That account becomes the only one I listen to.")
+            unpair = None
+        where.setWordWrap(True)
+        help_ = QLabel(DC_HELP, objectName="help")
+        help_.setWordWrap(True)
+        form.addRow(self.dc_on)
+        form.addRow("Bot token", self.dc_token)
+        form.addRow(test, self.dc_result)
+        form.addRow(self.dc_invite)
+        form.addRow(where)
+        if unpair:
+            form.addRow(unpair)
+        form.addRow(help_)
+        return w
+
+    def test_dc(self):
+        token = self.dc_token.text().strip() or get_secret("discord_token")
+        if not token:
+            return self.relay.result.emit(self.dc_result, False, "Paste your bot's token from the Developer Portal first.")
+        self._run(self.dc_result, lambda: self.dc["test"](token))
 
     def test_tg(self):
         token = self.tg_token.text().strip() or get_secret("telegram_token")
@@ -245,6 +297,10 @@ class ConnectionsWindow(QDialog):
             if self.tg_token.text().strip():
                 set_secret("telegram_token", self.tg_token.text().strip())
             extra["telegram_enabled"] = self.tg_on.isChecked()
+        if self.dc is not None:
+            if self.dc_token.text().strip():
+                set_secret("discord_token", self.dc_token.text().strip())
+            extra["discord_enabled"] = self.dc_on.isChecked()
         self.saved.emit({
             "ha_enabled": self.ha_on.isChecked(),
             "ha_url": self.ha_url.text().strip().rstrip("/"),

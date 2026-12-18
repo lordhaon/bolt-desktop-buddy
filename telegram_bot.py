@@ -42,6 +42,7 @@ class TokenRefused(Exception):
 
 
 class TelegramLink(QObject):
+    label, icon = "Telegram", "✈️"
     message = Signal(int, str)           # from your chat: (chat id, text)
     voice = Signal(int, bytes)           # from your chat: a voice note (OGG/Opus)
     paired = Signal(int, str)            # the right code came from this chat: (chat id, who)
@@ -250,25 +251,29 @@ class TelegramMixin:
                            "set reminders, add to-dos, or send a voice note. I'll ask \"yes?\" before anything risky.")
         self.say(f"✈️ Telegram is linked to {who}'s chat. You can talk to me from your phone now!", 6)
 
-    def on_telegram(self, chat, text, voice=False):
+    def on_telegram(self, chat, text, voice=False, link=None):
+        """A message from your Telegram chat or Discord DM (link): answered like a chat message, and the answer sent back."""
         import safety
-        safety.log_action("telegram", text[:200], "telegram")
+        link = link or self.tg
+        safety.log_action(link.label.lower(), text[:200], link.label.lower())
         self._tg_flush(done=True)
         if text.strip().lower() in ("/start", "/help"):
-            return self.tg.send(chat, "Ask me anything, like \"remind me at 5 to call Sam\", \"add milk to my shopping list\", "
+            return link.send(chat, "Ask me anything, like \"remind me at 5 to call Sam\", \"add milk to my shopping list\", "
                                       "\"what's on my calendar tomorrow\" or \"read my latest email\". Voice notes work too.")
         from PySide6.QtCore import QTimer
         t = QTimer(self, singleShot=True)
         t.timeout.connect(self._tg_flush)
-        self._tg = {"chat": chat, "until": time.time() + 90, "got": [], "timer": t, "any": False, "at": time.time()}
-        self.tg.typing(chat)
-        self.chat.note(f"✈️ From Telegram{' (voice note)' if voice else ''}")
+        self._tg = {"chat": chat, "until": time.time() + 90, "got": [], "timer": t, "any": False, "at": time.time(), "link": link}
+        link.typing(chat)
+        self.chat.note(f"{link.icon} From {link.label}{' (voice note)' if voice else ''}")
         self.on_user_message(text)
         if self._tg is not None and not self._tg["got"]:
             t.start(5000)                                  # in case nothing he does says anything
 
-    def on_telegram_voice(self, chat, audio):
+    def on_telegram_voice(self, chat, audio, link=None):
         """A voice note: turned into text on this PC (Whisper), then answered like a message."""
+        link = link or self.tg
+
         def work():
             try:
                 import io
@@ -284,11 +289,11 @@ class TelegramMixin:
                 segs, _ = model.transcribe(pcm, language="en", beam_size=1, vad_filter=True, without_timestamps=True)
                 text = " ".join(s.text.strip() for s in segs).strip()
             except Exception as e:
-                return self.tg.send(chat, f"I couldn't understand that voice note: {e}")
+                return link.send(chat, f"I couldn't understand that voice note: {e}")
             if not text:
-                return self.tg.send(chat, "I couldn't hear any words in that voice note.")
-            self.tg.send(chat, f"🎙️ “{text}”")
-            self.tg.heard.emit(chat, text)
+                return link.send(chat, "I couldn't hear any words in that voice note.")
+            link.send(chat, f"🎙️ “{text}”")
+            link.heard.emit(chat, text)
         threading.Thread(target=work, daemon=True).start()
 
     # ---- catching what he says back
@@ -313,9 +318,9 @@ class TelegramMixin:
         out = list(dict.fromkeys(got))                      # each thing once, in order
         if out:
             st["any"] = True
-            self.tg.send(st["chat"], "\n\n".join(out))
+            st["link"].send(st["chat"], "\n\n".join(out))
         progress = bool(out) and out[-1].endswith(("…", "..."))
         if done or time.time() >= st["until"] or (st["any"] and not progress):
             if not st["any"] and not done:
-                self.tg.send(st["chat"], "👍")
+                st["link"].send(st["chat"], "👍")
             self._tg = None

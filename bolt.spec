@@ -23,7 +23,7 @@ for name in sorted(sys.stdlib_module_names - SKIP):
         hidden += mods or [name]
 hidden += ["plugins", "plugin_settings", "connections", "secrets_store", "paths", "fx",
            # loaded by built-in skills at runtime (email, pilot, calendar), so PyInstaller can't see them
-           "mail_send", "pilot", "safety", "ollama_install", "websites", "hotwords", "difflib", "sqlite3", "smtplib", "email.policy"]
+           "mail_send", "pilot", "safety", "ollama_install", "websites", "hotwords", "discord_bot", "websockets.sync.client", "difflib", "sqlite3", "smtplib", "email.policy"]
 # Pilot uses Windows' UI Automation through comtypes; its wrapper is made at build time (build.ps1) and comes along
 import comtypes.client
 comtypes.client.GetModule("UIAutomationCore.dll")

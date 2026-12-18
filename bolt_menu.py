@@ -1608,7 +1608,7 @@ class SettingsPage(Page):
                               "\"[hidden]\" before your words go to an AI on the internet",
                               Switch("Hide secrets from AIs online", bool(bot.cfg.get("safety_redact", True))))
         self.redact.toggled.connect(lambda on: self.set_keep("safety_redact", bool(on)))
-        setting(lay, "What he's done", "Every skill, routine, email, Telegram message and pilot click, newest first",
+        setting(lay, "What he's done", "Every skill, routine, email, Telegram or Discord message and pilot click, newest first",
                 button("Show…", lambda: ActionLog(self).exec()))
         lay.addWidget(label("He asks \"yes?\" before anything that sends, buys, deletes or shuts down.", "help"))
         left.addWidget(safe)
